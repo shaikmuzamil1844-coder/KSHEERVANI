@@ -196,13 +196,40 @@ export default function App() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaChunksRef = useRef<Blob[]>([]);
   const shouldKeepListeningRef = useRef<boolean>(false);
+  const isPausedForTtsRef = useRef<boolean>(false);
   const ttsEchoGuardUntilRef = useRef<number>(0);
   const stateRef = useRef({ shiftOpen, language, entries, pendingEntry, ttsEnabled, activeTab, roster, shiftStartedAt });
   stateRef.current = { shiftOpen, language, entries, pendingEntry, ttsEnabled, activeTab, roster, shiftStartedAt };
 
   const speakWithEchoGuard = useCallback((reply: string, enabled: boolean) => {
+    if (!enabled) return;
+    isPausedForTtsRef.current = true;
+    ttsEchoGuardUntilRef.current = Date.now() + 5000;
+    if (recognitionRef.current && shouldKeepListeningRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore stop errors
+      }
+    }
     speakReply(reply, 'en-IN', enabled, (speaking) => {
-      ttsEchoGuardUntilRef.current = speaking ? Date.now() + 4500 : Date.now() + 700;
+      if (speaking) {
+        isPausedForTtsRef.current = true;
+        ttsEchoGuardUntilRef.current = Date.now() + 5000;
+      } else {
+        ttsEchoGuardUntilRef.current = Date.now() + 650;
+        setTimeout(() => {
+          isPausedForTtsRef.current = false;
+          if (shouldKeepListeningRef.current && recognitionRef.current && stateRef.current.shiftOpen) {
+            try {
+              recognitionRef.current.lang = stateRef.current.language;
+              recognitionRef.current.start();
+            } catch {
+              // already running or unavailable
+            }
+          }
+        }, 650);
+      }
     });
   }, []);
 
@@ -234,6 +261,7 @@ export default function App() {
 
   const stopRecognition = useCallback(() => {
     shouldKeepListeningRef.current = false;
+    isPausedForTtsRef.current = false;
     setMicActive(false);
     setProbeListening(false);
     setInterimText('');
@@ -474,7 +502,7 @@ export default function App() {
           continue;
         }
 
-        if (outcomes.length === 1) {
+        if (outcomes.length === 1 && outcome.reason !== 'Ignored speaker TTS echo.') {
           latestCard = {
             tone: 'slate',
             title: 'Ignored Non-Entry Speech',
@@ -560,6 +588,9 @@ export default function App() {
       };
 
       rec.onend = () => {
+        if (isPausedForTtsRef.current) {
+          return;
+        }
         if (shouldKeepListeningRef.current) {
           try {
             rec.lang = stateRef.current.language;

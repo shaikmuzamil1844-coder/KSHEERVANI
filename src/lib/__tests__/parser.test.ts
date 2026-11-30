@@ -340,6 +340,12 @@ describe('flexible volume-only notes, balance notes, and auto-added names', () =
       makeContext({ allowVolumeOnly: true, autoRegisterNames: true }),
     );
     expect(noise.kind).toBe('ignored_noise');
+
+    const ttsEcho = parseUtterance(
+      'Venkatesh 14 lighters noted fat pending.',
+      makeContext({ allowVolumeOnly: true, autoRegisterNames: true }),
+    );
+    expect(ttsEcho.kind).toBe('ignored_noise');
   });
 
   it('answers voice summary queries for a farmer or the whole shift', () => {

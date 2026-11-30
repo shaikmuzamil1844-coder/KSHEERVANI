@@ -46,6 +46,17 @@ const QUERY_SUMMARY_PATTERNS = [
   /टोटल|कुल|कितना/i,
 ];
 
+const TTS_ECHO_PATTERNS = [
+  /\b(?:noted|notice)\s+fat\s+pending\b/i,
+  /\bfat\s+pending\b/i,
+  /\bsay\s+fat\s+again\b/i,
+  /\b(?:balance|advance|paid)\s+noted\b/i,
+  /\bupdated\s+to\s+\d+(?:\.\d+)?\s+liters\b/i,
+  /\bshift\s+closed\b/i,
+  /\bcancelled\s+last\s+entry\b/i,
+  /\bwhich\s+farmer\b/i,
+];
+
 function matchesAny(text: string, patterns: RegExp[]): boolean {
   return patterns.some((p) => p.test(text));
 }
@@ -609,6 +620,14 @@ export function parseUtterance(rawText: string, context: ParserContext): ParseOu
   }
 
   const normalizedText = normalizeTranscript(trimmed);
+
+  if (matchesAny(normalizedText, TTS_ECHO_PATTERNS)) {
+    return {
+      kind: 'ignored_noise',
+      reason: 'Ignored speaker TTS echo.',
+      normalizedText,
+    };
+  }
 
   if (!context.shiftOpen) {
     return {
