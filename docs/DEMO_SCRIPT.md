@@ -1,7 +1,7 @@
 # KsheerVani — 2.5-Minute YouTube Demo Script
 
 > **Requirements:** Public or unlisted YouTube video, **max 3 minutes**, showing **live voice interaction**.
-> Every payout number below matches KsheerVani's deterministic fat-only rate card (`₹15 + 5 × Fat%`).
+> Every payout number below matches KsheerVani's sample fat-only rate card (`₹15 + 5 × Fat%`).
 
 ---
 

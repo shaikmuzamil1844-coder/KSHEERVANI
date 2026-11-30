@@ -2,7 +2,7 @@
 
 Hands-free voice milk collection ledger for small rural dairy collectors in India.
 
-- Live demo: TODO: confirm (Render deployment URL once deployed)
+- Live demo: [https://ksheervani.onrender.com](https://ksheervani.onrender.com)
 - YouTube demo: TODO: confirm (unlisted/public link, max 3 minutes)
 - Pitch deck: [docs/KsheerVani_Pitch_Deck.pdf](docs/KsheerVani_Pitch_Deck.pdf)
 
@@ -38,7 +38,7 @@ Switch Shift Recognition Language to `English India (en-IN)` and click `Start Sh
 - Utterance parser (`src/lib/parser.ts`): extracts farmer, liters, and fat, handles edit/cancel/close commands, and ignores utterances lacking a farmer match or dairy unit.
 - Multilingual number normalizer (`src/lib/numberNormalizer.ts`): converts Telugu digits/number words, Devanagari digits/Hindi number words, English words, currency strings (`₹644`), and common ASR homophones (`lighters`, `fact`) into numbers and canonical units.
 - Fuzzy roster matcher (`src/lib/fuzzyMatch.ts`): Levenshtein matching across English, Telugu, and Hindi spellings in `src/lib/roster.ts`, prompting when two names score close (such as `Ramaiah` and `Rama Rao`).
-- Fat-only rate card and guard (`src/lib/rateCard.ts`): computes `15 + fat * 5` INR/L, rejects fat outside `2.5%` to `11.0%`, and suggests decimal fixes for integers like `62`.
+- Sample fat-only rate card and guard (`src/lib/rateCard.ts`): computes `15 + fat * 5` INR/L as a sample pricing card, rejects fat outside `2.5%` to `11.0%`, and suggests decimal fixes for integers like `62`.
 - Voice feedback and echo guard (`src/lib/earcons.ts`, `src/App.tsx`): Web Audio tones, Web Speech API TTS under 3 seconds, and a speaking window guard so speaker output is not re-transcribed by the mic.
 - Ledger persistence and export (`src/lib/storage.ts`, `src/lib/csvExport.ts`): saves active shifts, closed shift history, and custom farmers in browser `localStorage`, with CSV and JSON backup downloads.
 - Server and optional cloud proxy (`server/index.mjs`): serves the built Vite app and exposes `/api/health` and `/api/asr/transcribe`.
@@ -46,13 +46,13 @@ Switch Shift Recognition Language to `English India (en-IN)` and click `Start Sh
 ## Third-party dependencies and risks
 
 - Browser Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`): zero API cost, but requires an internet connection, works reliably only in Chrome or Edge, accepts one language per session, and has no uptime SLA.
-- Render free tier (if used for the optional live link): spins down after idle periods, causing a 30–50 second cold start on the first request. TODO: confirm if deployed on Render.
+- Render free tier (used for the live link): spins down after idle periods, causing a 30–50 second cold start on the first request.
 - Optional Sarvam AI (`saaras:v2`) and OpenAI (`whisper-1`) adapters: routed through `/api/asr/transcribe`; when `SARVAM_API_KEY` or `OPENAI_API_KEY` is absent or left as a placeholder from `.env.example`, the UI displays `key not set` and the endpoint returns HTTP `503`. Using them in production adds per-minute audio billing and rural network latency risk.
 
 ## Known limitations
 
 - Sample roster: only 10 pre-loaded sample farmers exist in `src/lib/roster.ts`; extra names must be added via the Roster drawer or `+ Add & Log`.
-- Fat-only pricing: pricing uses fat percentage only (`15 + fat * 5`) and ignores SNF, because the target user does not have an electronic SNF analyzer.
+- Sample fat-only rate card: pricing uses a sample formula (`15 + fat * 5`) and ignores SNF, because the target user does not have an electronic SNF analyzer. Real dairy procurement tables would replace this in production.
 - One language per shift: the Web Speech API takes a single `lang` tag per session, so mixing Telugu and Hindi in the same session is not supported.
 - Tested vs untested speech paths: `en-IN` was tested on a real Edge microphone in a quiet room (where we saw and patched mishearings like `"Lighters"` and TTS echo `"₹644"`). `te-IN` Telugu and `hi-IN` Hindi normalization are only verified with typed text and Vitest unit tests, not live native speakers in a noisy dairy shed. Upstream `saaras:v2` and `whisper-1` requests with real API keys are untested.
 
@@ -69,7 +69,7 @@ All 20 unit tests live in `src/lib/__tests__/parser.test.ts` and cover rate math
 ## Team
 
 - Team name: Code flow
-- Members: Ishrat Banu, TODO: confirm second teammate name
+- Members: Ishrath Banu, TODO: confirm second teammate name
 
 ## Security notes
 

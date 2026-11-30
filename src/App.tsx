@@ -878,7 +878,7 @@ export default function App() {
           <section className="rounded-2xl border border-stone-800 bg-stone-900 p-4">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-white">
-                Fat-Only Rate Card (By Design: ₹15 + 5 × Fat%)
+                Sample Fat-Only Rate Card (By Design: ₹15 + 5 × Fat%)
               </h2>
               <span className="text-xs text-stone-400">
                 Valid range: 2.5%–11.0% (outliers like 62% trigger re-prompt). SNF excluded for informal collectors.
