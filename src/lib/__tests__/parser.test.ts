@@ -341,4 +341,58 @@ describe('flexible volume-only notes, balance notes, and auto-added names', () =
     );
     expect(noise.kind).toBe('ignored_noise');
   });
+
+  it('answers voice summary queries for a farmer or the whole shift', () => {
+    const entries: LedgerEntry[] = [
+      {
+        id: 'E1',
+        timestamp: '06:30:00',
+        entryKind: 'milk',
+        farmerId: 'F01',
+        farmerName: 'Subba Rao',
+        liters: 12,
+        fat: 6.2,
+        ratePerLiter: 46,
+        payoutInr: 552,
+        rawTranscript: 'Subba Rao 12 liters 6.2 fat',
+      },
+      {
+        id: 'E2',
+        timestamp: '06:31:00',
+        entryKind: 'balance',
+        farmerId: 'F01',
+        farmerName: 'Subba Rao',
+        liters: 0,
+        fat: null,
+        ratePerLiter: 0,
+        payoutInr: 0,
+        balanceInr: 200,
+        noteLabel: 'Balance',
+        rawTranscript: 'Subba Rao 200 balance',
+      },
+    ];
+
+    const qFarmer = parseUtterance('total for Subba Rao', makeContext({ entries }));
+    expect(qFarmer.kind).toBe('query_summary');
+    if (qFarmer.kind === 'query_summary') {
+      expect(qFarmer.farmer?.name).toBe('Subba Rao');
+      expect(qFarmer.totalLiters).toBe(12);
+      expect(qFarmer.totalPayoutInr).toBe(552);
+      expect(qFarmer.totalBalanceInr).toBe(200);
+      expect(qFarmer.spokenReply).toBe('Subba Rao: 12 liters, 552 rupees, balance 200 rupees');
+    }
+
+    const qTelugu = parseUtterance('సుబ్బారావు టోటల్', makeContext({ entries, language: 'te-IN' }));
+    expect(qTelugu.kind).toBe('query_summary');
+    if (qTelugu.kind === 'query_summary') {
+      expect(qTelugu.farmer?.name).toBe('Subba Rao');
+    }
+
+    const qShift = parseUtterance('shift total', makeContext({ entries }));
+    expect(qShift.kind).toBe('query_summary');
+    if (qShift.kind === 'query_summary') {
+      expect(qShift.farmer).toBeUndefined();
+      expect(qShift.spokenReply).toBe('Shift total: 2 entries, 12 liters, 552 rupees, balance 200 rupees');
+    }
+  });
 });

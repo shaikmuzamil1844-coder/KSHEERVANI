@@ -32,12 +32,15 @@ Switch Shift Recognition Language to `English India (en-IN)` and click `Start Sh
    Completes the held entry (`Lakshmi Devi — 8.5 L @ 5.4% fat`, payout `₹357`) and speaks `"Lakshmi Devi, 8.5 liters, 357 rupees"`.
 5. Say: `"Venkatesh 15 liters and Suresh 200 balance"`
    Splits on `and`, logs `Venkatesh` as `15 L (Fat Pending)` and auto-adds `Suresh` with a `₹200` balance note. Later saying `"Venkatesh 6.0 fat"` prices his pending pour (`₹675`).
-6. Say: `"close shift"`
+6. Say: `"total for Subba Rao"`
+   Speaks `"Subba Rao: 12 liters, 552 rupees"` and opens a Farmer Payout Slip card with 1-tap Copy Slip and WhatsApp share (`wa.me`).
+7. Say: `"close shift"`
    Locks and archives the ledger, speaks `"Shift closed. 4 entries, 35.5 liters, total payable 1584 rupees, balance notes 200 rupees"`, and enables CSV download.
 
 ## What is implemented
 
-- Utterance parser (`src/lib/parser.ts`): splits multi-clause phrases (`and`, `మరియు`, `और`), extracts milk pours, pending-fat pours, and balance/advance/paid notes, handles edit/cancel/close commands, and ignores utterances lacking a farmer match or dairy/balance unit.
+- Utterance parser (`src/lib/parser.ts`): splits multi-clause phrases (`and`, `మరియు`, `और`), extracts milk pours, pending-fat pours, balance/advance/paid notes, and farmer/shift total voice queries, handles edit/cancel/close commands, and ignores chatter lacking a farmer match or dairy/balance unit.
+- Live mic meter and farmer payout slip (`src/components/MicVisualizer.tsx`, `src/App.tsx`): shows real-time Web Audio microphone bars (`Quiet` / `Speaking` / `Loud Shed`) while listening and generates a copyable/WhatsApp-ready farmer receipt slip on voice query or row click.
 - Multilingual number normalizer (`src/lib/numberNormalizer.ts`): converts Telugu digits/number words, Devanagari digits/Hindi number words, English words, currency strings (`₹644`), and common ASR homophones (`lighters`, `fact`) into numbers and canonical units.
 - Fuzzy roster matcher (`src/lib/fuzzyMatch.ts`): Levenshtein matching across English, Telugu, and Hindi spellings in `src/lib/roster.ts`, prompting when two names score close (`Ramaiah` and `Rama Rao`) and auto-adding genuinely new spoken names during a shift.
 - Sample fat-only rate card and guard (`src/lib/rateCard.ts`): computes `15 + fat * 5` INR/L as a sample pricing card, rejects fat outside `2.5%` to `11.0%`, and suggests decimal fixes for integers like `62`.
@@ -66,7 +69,7 @@ npm test
 npm run build
 ```
 
-All 23 unit tests live in `src/lib/__tests__/parser.test.ts` and cover rate math, Telugu/Hindi/English normalization, fat-range reprompts, voice overwrites, multi-clause balance notes, ambiguous names, noise filtering, close shift, and CSV escaping.
+All 24 unit tests live in `src/lib/__tests__/parser.test.ts` and cover rate math, Telugu/Hindi/English normalization, fat-range reprompts, voice overwrites, multi-clause balance notes, voice summary queries, ambiguous names, noise filtering, close shift, and CSV escaping.
 
 ## Team
 

@@ -3,15 +3,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Copy,
   Database,
   Download,
   History,
   Lock,
+  MessageSquareShare,
   Mic,
   MicOff,
   Play,
   Plus,
   Radio,
+  Receipt,
   RotateCcw,
   Send,
   ShieldCheck,
@@ -20,7 +23,9 @@ import {
   Users,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
+import { MicVisualizer } from './components/MicVisualizer';
 import { buildShiftCsv, downloadCsv, downloadTextFile } from './lib/csvExport';
 import {
   playDoubleBeep,
@@ -174,6 +179,8 @@ export default function App() {
   const [manualLiters, setManualLiters] = useState<string>('');
   const [manualFat, setManualFat] = useState<string>('');
   const [quickFarmerInput, setQuickFarmerInput] = useState<string>('');
+  const [receiptFarmerId, setReceiptFarmerId] = useState<string | null>(null);
+  const [slipCopied, setSlipCopied] = useState<boolean>(false);
   const [micActive, setMicActive] = useState<boolean>(false);
   const [cloudRecording, setCloudRecording] = useState<boolean>(false);
   const [micError, setMicError] = useState<string | null>(null);
@@ -448,6 +455,21 @@ export default function App() {
             tone: 'blue',
             title: 'Shift Locked & Archived',
             subtitle: outcome.spokenReply,
+          };
+          continue;
+        }
+
+        if (outcome.kind === 'query_summary') {
+          if (outcome.farmer) {
+            setReceiptFarmerId(outcome.farmer.id);
+          }
+          playedChime = 'edit';
+          spokenParts.push(outcome.spokenReply);
+          latestCard = {
+            tone: 'blue',
+            title: outcome.farmer ? `${outcome.farmer.name} — Shift Summary` : 'Shift Summary',
+            subtitle: outcome.spokenReply,
+            payout: outcome.totalPayoutInr,
           };
           continue;
         }
@@ -1057,7 +1079,8 @@ export default function App() {
                   Inspect exact raw strings returned by your browser mic before normalization & roster matching.
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <MicVisualizer active={probeListening} />
                 {!probeListening ? (
                   <button
                     type="button"
@@ -1180,6 +1203,8 @@ export default function App() {
                         <Lock className="h-4 w-4 text-amber-400" />
                         Close Shift
                       </button>
+
+                      <MicVisualizer active={micActive} />
                     </>
                   )}
                 </div>
@@ -1517,7 +1542,17 @@ export default function App() {
                             <td className="px-4 py-3 font-mono text-xs text-stone-400">{entry.timestamp}</td>
                             <td className="px-4 py-3">
                               <div className="flex flex-wrap items-center gap-1.5 font-semibold text-white">
-                                <span>{entry.farmerName}</span>
+                                <button
+                                  type="button"
+                                  title="Open Farmer Receipt Slip"
+                                  onClick={() => {
+                                    setReceiptFarmerId(entry.farmerId);
+                                    setSlipCopied(false);
+                                  }}
+                                  className="underline decoration-stone-700 underline-offset-2 hover:text-emerald-300 hover:decoration-emerald-400"
+                                >
+                                  {entry.farmerName}
+                                </button>
                                 {isBalance && (
                                   <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
                                     {entry.noteLabel || 'Balance'}
@@ -1580,6 +1615,82 @@ export default function App() {
                 </table>
               </div>
             </section>
+
+            {/* Instant Farmer Payout Slip (Voice-Triggered via "Subba Rao total" or Row Click) */}
+            {receiptFarmerId &&
+              (() => {
+                const fEntries = entries.filter((e) => e.farmerId === receiptFarmerId);
+                const fName =
+                  roster.find((f) => f.id === receiptFarmerId)?.name ??
+                  fEntries[0]?.farmerName ??
+                  'Farmer';
+                const fLiters = Math.round(fEntries.reduce((s, e) => s + e.liters, 0) * 100) / 100;
+                const fMilkCash = Math.round(fEntries.reduce((s, e) => s + e.payoutInr, 0) * 100) / 100;
+                const fBalance = Math.round(fEntries.reduce((s, e) => s + (e.balanceInr ?? 0), 0) * 100) / 100;
+                const slipText = [
+                  `KsheerVani Milk Slip — ${fName}`,
+                  `Shift: ${shiftStartedAt || 'Today'} (${language})`,
+                  `Milk: ${fLiters} L | Milk Payout: ₹${fMilkCash}`,
+                  fBalance > 0 ? `Balance/Advance Note: ₹${fBalance}` : null,
+                  `Entries: ${fEntries.length}`,
+                ]
+                  .filter(Boolean)
+                  .join('\n');
+
+                return (
+                  <section className="rounded-2xl border border-emerald-500/40 bg-emerald-950/30 p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex items-start gap-2.5">
+                        <Receipt className="mt-0.5 h-5 w-5 text-emerald-400" />
+                        <div>
+                          <h3 className="text-sm font-bold text-white">
+                            Farmer Payout Slip — {fName}
+                          </h3>
+                          <p className="mt-0.5 text-xs text-stone-300">
+                            {fEntries.length} {fEntries.length === 1 ? 'entry' : 'entries'} • {fLiters} L milk • Milk Payout{' '}
+                            <strong className="text-emerald-300">{formatInr(fMilkCash)}</strong>
+                            {fBalance > 0 && (
+                              <>
+                                {' '}
+                                • Balance Note <strong className="text-sky-300">{formatInr(fBalance)}</strong>
+                              </>
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(slipText);
+                            setSlipCopied(true);
+                            setTimeout(() => setSlipCopied(false), 2000);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-xs font-medium text-stone-200 hover:bg-stone-800"
+                        >
+                          <Copy className="h-3.5 w-3.5" /> {slipCopied ? 'Copied' : 'Copy Slip'}
+                        </button>
+                        <a
+                          href={`https://wa.me/?text=${encodeURIComponent(slipText)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+                        >
+                          <MessageSquareShare className="h-3.5 w-3.5" /> WhatsApp Slip
+                        </a>
+                        <button
+                          type="button"
+                          aria-label="Close slip"
+                          onClick={() => setReceiptFarmerId(null)}
+                          className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-white"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                );
+              })()}
           </>
         )}
       </main>

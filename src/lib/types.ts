@@ -107,6 +107,16 @@ export type ParseOutcome =
       normalizedText: string;
     }
   | {
+      kind: 'query_summary';
+      farmer?: Farmer;
+      entryCount: number;
+      totalLiters: number;
+      totalPayoutInr: number;
+      totalBalanceInr: number;
+      spokenReply: string;
+      normalizedText: string;
+    }
+  | {
       kind: 'ignored_noise';
       reason: string;
       normalizedText: string;

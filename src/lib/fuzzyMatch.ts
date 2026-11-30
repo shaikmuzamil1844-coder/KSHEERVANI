@@ -36,6 +36,11 @@ const STOP_WORDS = new Set([
   'gave',
   'add',
   'note',
+  'total',
+  'check',
+  'how',
+  'much',
+  'today',
 ]);
 
 const NON_NAME_PLACEHOLDERS = new Set([

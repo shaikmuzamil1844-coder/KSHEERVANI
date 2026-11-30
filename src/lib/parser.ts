@@ -36,6 +36,16 @@ const EDIT_LAST_PATTERNS = [
   /गलत\s*एंट्री|बदल|सही\s*करो/i,
 ];
 
+const QUERY_SUMMARY_PATTERNS = [
+  /\btotal\s+(?:for|of)\b/i,
+  /\bhow\s+much\b/i,
+  /\bcheck\s+(?:total|shift|[a-z]+)/i,
+  /\b(?:shift|today)\s+total\b/i,
+  /\b[a-z]+\s+total\b/i,
+  /టోటల్|మొత్తం|ఎంత/i,
+  /टोटल|कुल|कितना/i,
+];
+
 function matchesAny(text: string, patterns: RegExp[]): boolean {
   return patterns.some((p) => p.test(text));
 }
@@ -640,6 +650,45 @@ export function parseUtterance(rawText: string, context: ParserContext): ParseOu
 
   if (matchesAny(normalizedText, EDIT_LAST_PATTERNS)) {
     return resolveEditLast(normalizedText, context);
+  }
+
+  if (matchesAny(normalizedText, QUERY_SUMMARY_PATTERNS) && !/\b(?:liters|fat)\b/i.test(normalizedText)) {
+    const farmerMatch = matchFarmerFromRoster(normalizedText, context.roster);
+    if (farmerMatch.status === 'matched') {
+      const f = farmerMatch.farmer;
+      const rows = context.entries.filter((e) => e.farmerId === f.id);
+      const totalLiters = Math.round(rows.reduce((s, e) => s + e.liters, 0) * 100) / 100;
+      const totalPayoutInr = Math.round(rows.reduce((s, e) => s + e.payoutInr, 0) * 100) / 100;
+      const totalBalanceInr = Math.round(rows.reduce((s, e) => s + (e.balanceInr ?? 0), 0) * 100) / 100;
+      const balPart = totalBalanceInr > 0 ? `, balance ${formatInrForSpeech(totalBalanceInr)}` : '';
+      return {
+        kind: 'query_summary',
+        farmer: f,
+        entryCount: rows.length,
+        totalLiters,
+        totalPayoutInr,
+        totalBalanceInr,
+        spokenReply:
+          rows.length === 0
+            ? `No entries yet for ${f.name}`
+            : `${f.name}: ${totalLiters} liters, ${formatInrForSpeech(totalPayoutInr)}${balPart}`,
+        normalizedText,
+      };
+    }
+
+    const totalLiters = Math.round(context.entries.reduce((s, e) => s + e.liters, 0) * 100) / 100;
+    const totalPayoutInr = Math.round(context.entries.reduce((s, e) => s + e.payoutInr, 0) * 100) / 100;
+    const totalBalanceInr = Math.round(context.entries.reduce((s, e) => s + (e.balanceInr ?? 0), 0) * 100) / 100;
+    const balPart = totalBalanceInr > 0 ? `, balance ${formatInrForSpeech(totalBalanceInr)}` : '';
+    return {
+      kind: 'query_summary',
+      entryCount: context.entries.length,
+      totalLiters,
+      totalPayoutInr,
+      totalBalanceInr,
+      spokenReply: `Shift total: ${context.entries.length} entries, ${totalLiters} liters, ${formatInrForSpeech(totalPayoutInr)}${balPart}`,
+      normalizedText,
+    };
   }
 
   if (context.pendingEntry) {
