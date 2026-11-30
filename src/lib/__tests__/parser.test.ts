@@ -1,0 +1,255 @@
+import { describe, expect, it } from 'vitest';
+import { buildShiftCsv, csvEscape } from '../csvExport';
+import { normalizeTranscript } from '../numberNormalizer';
+import { parseUtterance } from '../parser';
+import { computePayout, getRatePerLiter } from '../rateCard';
+import { SAMPLE_ROSTER } from '../roster';
+import type { LedgerEntry, ParserContext } from '../types';
+
+function makeContext(overrides: Partial<ParserContext> = {}): ParserContext {
+  return {
+    shiftOpen: true,
+    language: 'en-IN',
+    roster: SAMPLE_ROSTER,
+    entries: [],
+    pendingEntry: null,
+    ...overrides,
+  };
+}
+
+describe('rateCard math consistency', () => {
+  it('computes exact fat-only rate and payouts', () => {
+    expect(getRatePerLiter(6.2)).toBe(46);
+    expect(computePayout(14, 6.2)).toEqual({ ratePerLiter: 46, payoutInr: 644 });
+    expect(computePayout(12, 6.2)).toEqual({ ratePerLiter: 46, payoutInr: 552 });
+    expect(computePayout(8.5, 5.4)).toEqual({ ratePerLiter: 42, payoutInr: 357 });
+  });
+});
+
+describe('normalizeTranscript (English, Telugu script, Hindi Devanagari)', () => {
+  it('normalizes Telugu script numbers, decimals, and units', () => {
+    const out = normalizeTranscript('సుబ్బారావు పద్నాలుగు లీటర్లు ఆరు పాయింట్ రెండు ఫ్యాట్');
+    expect(out).toBe('సుబ్బారావు 14 liters 6.2 fat');
+  });
+
+  it('normalizes Telugu half-measures like ఆరున్నర', () => {
+    const out = normalizeTranscript('లక్ష్మీదేవి ఎనిమిది లీటర్లు ఆరున్నర ఫ్యాట్');
+    expect(out).toBe('లక్ష్మీదేవి 8 liters 6.5 fat');
+  });
+
+  it('normalizes Telugu native digits', () => {
+    const out = normalizeTranscript('వెంకటేష్ ౧౦ లీటర్లు ౬.౦ ఫ్యాట్');
+    expect(out).toBe('వెంకటేష్ 10 liters 6.0 fat');
+  });
+
+  it('normalizes Hindi Devanagari compound decimals', () => {
+    const out = normalizeTranscript('सुब्बाराव पच्चीस पॉइंट तीन लीटर छह दशमलव दो फैट');
+    expect(out).toBe('सुब्बाराव 25.3 liters 6.2 fat');
+  });
+
+  it('normalizes Hindi साढ़े and English decimals', () => {
+    const out = normalizeTranscript('Lakshmi साढ़े आठ liter five point four fat');
+    expect(out).toBe('Lakshmi 8.5 liters 5.4 fat');
+  });
+});
+
+describe('parseUtterance core voice flows', () => {
+  it('logs a valid English entry with exact payout', () => {
+    const res = parseUtterance('Subba Rao, 14 liters, 6.2 fat', makeContext());
+    expect(res.kind).toBe('logged');
+    if (res.kind === 'logged') {
+      expect(res.farmer.id).toBe('F01');
+      expect(res.liters).toBe(14);
+      expect(res.fat).toBe(6.2);
+      expect(res.payoutInr).toBe(644);
+      expect(res.spokenReply).toBe('Subba Rao, 14 liters, 644 rupees');
+    }
+  });
+
+  it('logs a valid Telugu script utterance', () => {
+    const res = parseUtterance(
+      'సుబ్బారావు పద్నాలుగు లీటర్లు ఆరు పాయింట్ రెండు ఫ్యాట్',
+      makeContext({ language: 'te-IN' }),
+    );
+    expect(res.kind).toBe('logged');
+    if (res.kind === 'logged') {
+      expect(res.farmer.name).toBe('Subba Rao');
+      expect(res.liters).toBe(14);
+      expect(res.fat).toBe(6.2);
+      expect(res.payoutInr).toBe(644);
+    }
+  });
+
+  it('logs a valid Hindi Devanagari utterance', () => {
+    const res = parseUtterance(
+      'वेंकटेश दस लीटर छह दशमलव शून्य फैट',
+      makeContext({ language: 'hi-IN' }),
+    );
+    expect(res.kind).toBe('logged');
+    if (res.kind === 'logged') {
+      expect(res.farmer.name).toBe('Venkatesh');
+      expect(res.liters).toBe(10);
+      expect(res.fat).toBe(6);
+      expect(res.payoutInr).toBe(450);
+    }
+  });
+
+  it('triggers fat-range guard on 62 instead of 6.2 and completes on follow-up', () => {
+    const step1 = parseUtterance('Subba Rao, 14 liters, 62 fat', makeContext());
+    expect(step1.kind).toBe('reprompt');
+    if (step1.kind === 'reprompt') {
+      expect(step1.pending.reason).toBe('fat_out_of_range');
+      expect(step1.pending.suggestedFat).toBe(6.2);
+      expect(step1.spokenReply).toBe('Say fat again for Subba Rao');
+
+      const step2 = parseUtterance('6.2', makeContext({ pendingEntry: step1.pending }));
+      expect(step2.kind).toBe('logged');
+      if (step2.kind === 'logged') {
+        expect(step2.farmer.name).toBe('Subba Rao');
+        expect(step2.liters).toBe(14);
+        expect(step2.fat).toBe(6.2);
+        expect(step2.payoutInr).toBe(644);
+      }
+    }
+  });
+
+  it('overwrites last entry cleanly on "wrong entry, make it 12 liters"', () => {
+    const existing: LedgerEntry = {
+      id: 'E1',
+      timestamp: '06:30:00',
+      farmerId: 'F01',
+      farmerName: 'Subba Rao',
+      liters: 14,
+      fat: 6.2,
+      ratePerLiter: 46,
+      payoutInr: 644,
+      rawTranscript: 'Subba Rao, 14 liters, 6.2 fat',
+    };
+    const res = parseUtterance('wrong entry, make it 12 liters', makeContext({ entries: [existing] }));
+    expect(res.kind).toBe('updated');
+    if (res.kind === 'updated') {
+      expect(res.targetEntryId).toBe('E1');
+      expect(res.liters).toBe(12);
+      expect(res.fat).toBe(6.2);
+      expect(res.payoutInr).toBe(552);
+      expect(res.spokenReply).toBe('Updated to 12 liters, 552 rupees');
+    }
+  });
+
+  it('disambiguates close farmer names (Ramaiah vs Rama Rao)', () => {
+    const res = parseUtterance('Rama 10 liters 6.0 fat', makeContext());
+    expect(res.kind).toBe('reprompt');
+    if (res.kind === 'reprompt') {
+      expect(res.pending.reason).toBe('ambiguous_farmer');
+      expect(res.pending.candidateFarmers?.map((f) => f.name)).toContain('Ramaiah');
+      expect(res.pending.candidateFarmers?.map((f) => f.name)).toContain('Rama Rao');
+
+      const step2 = parseUtterance('Ramaiah', makeContext({ pendingEntry: res.pending }));
+      expect(step2.kind).toBe('logged');
+      if (step2.kind === 'logged') {
+        expect(step2.farmer.name).toBe('Ramaiah');
+        expect(step2.payoutInr).toBe(450);
+      }
+    }
+  });
+
+  it('ignores background noise without farmer name or dairy unit', () => {
+    const res = parseUtterance('move the steel can aside please', makeContext());
+    expect(res.kind).toBe('ignored_noise');
+  });
+
+  it('strips currency echoes like ₹644 and normalizes "lighters" / "fact" homophones', () => {
+    const missingFat = parseUtterance('Subbarao 14. Lighters ₹644.', makeContext());
+    expect(missingFat.kind).toBe('reprompt');
+    if (missingFat.kind === 'reprompt') {
+      expect(missingFat.pending.reason).toBe('missing_fat');
+      expect(missingFat.pending.liters).toBe(14);
+    }
+
+    const homophoneOk = parseUtterance('Subba Rao 14 lighters 6.2 fact', makeContext());
+    expect(homophoneOk.kind).toBe('logged');
+    if (homophoneOk.kind === 'logged') {
+      expect(homophoneOk.liters).toBe(14);
+      expect(homophoneOk.fat).toBe(6.2);
+      expect(homophoneOk.payoutInr).toBe(644);
+    }
+  });
+
+  it('ignores stale pendingEntry when speaker gives a new utterance with numbers', () => {
+    const stale = parseUtterance('unknown 2 liters 6.2 fat', makeContext());
+    expect(stale.kind).toBe('reprompt');
+    if (stale.kind === 'reprompt') {
+      const next = parseUtterance('Subbarao 14 litres.', makeContext({ pendingEntry: stale.pending }));
+      expect(next.kind).toBe('reprompt');
+      if (next.kind === 'reprompt') {
+        expect(next.pending.reason).toBe('missing_fat');
+        expect(next.pending.liters).toBe(14);
+        expect(next.pending.farmer?.name).toBe('Subba Rao');
+      }
+    }
+  });
+
+  it('locks ledger and summarizes totals on close shift', () => {
+    const entries: LedgerEntry[] = [
+      {
+        id: 'E1',
+        timestamp: '06:30:00',
+        farmerId: 'F01',
+        farmerName: 'Subba Rao',
+        liters: 12,
+        fat: 6.2,
+        ratePerLiter: 46,
+        payoutInr: 552,
+        rawTranscript: 'Subba Rao 12 liters 6.2 fat',
+      },
+      {
+        id: 'E2',
+        timestamp: '06:32:00',
+        farmerId: 'F03',
+        farmerName: 'Venkatesh',
+        liters: 10,
+        fat: 6.0,
+        ratePerLiter: 45,
+        payoutInr: 450,
+        rawTranscript: 'Venkatesh 10 liters 6.0 fat',
+      },
+    ];
+    const res = parseUtterance('close shift', makeContext({ entries }));
+    expect(res.kind).toBe('close_shift');
+    if (res.kind === 'close_shift') {
+      expect(res.spokenReply).toContain('2 entries');
+      expect(res.spokenReply).toContain('22 liters');
+      expect(res.spokenReply).toContain('1002 rupees');
+    }
+  });
+});
+
+describe('csvExport formula-injection neutralization', () => {
+  it('prefixes spreadsheet formula triggers with a single quote', () => {
+    expect(csvEscape('=CMD()')).toBe("'=CMD()");
+    expect(csvEscape('+1+1')).toBe("'+1+1");
+    expect(csvEscape('@SUM(A1)')).toBe("'@SUM(A1)");
+    expect(csvEscape('Subba Rao')).toBe('Subba Rao');
+  });
+
+  it('exports shift entries in chronological order cleanly', () => {
+    const csv = buildShiftCsv(
+      [
+        {
+          id: 'E2',
+          timestamp: '06:32:00',
+          farmerId: 'F03',
+          farmerName: 'Venkatesh',
+          liters: 10,
+          fat: 6.0,
+          ratePerLiter: 45,
+          payoutInr: 450,
+          rawTranscript: '=HYPERLINK("http://bad")',
+        },
+      ],
+      'Morning Shift',
+    );
+    expect(csv).toContain("'=HYPERLINK");
+    expect(csv).toContain('450.00');
+  });
+});

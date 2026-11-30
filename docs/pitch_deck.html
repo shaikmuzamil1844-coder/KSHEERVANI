@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>KsheerVani — Pitch Deck (Build for Bharat Round 2)</title>
+    <style>
+      @page {
+        size: 13.333in 7.5in;
+        margin: 0;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: 'Segoe UI', Arial, sans-serif;
+        color: #1c1917;
+        background: #ffffff;
+      }
+      .slide {
+        width: 13.333in;
+        height: 7.5in;
+        padding: 0.65in 0.8in;
+        page-break-after: always;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        border-bottom: 1px solid #e7e5e4;
+      }
+      .slide:last-child {
+        page-break-after: auto;
+      }
+      .dark {
+        background: #0c0a09;
+        color: #f5f5f4;
+      }
+      .tag {
+        display: inline-block;
+        padding: 4px 12px;
+        border-radius: 999px;
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        background: #d1fae5;
+        color: #065f46;
+      }
+      .dark .tag {
+        background: #064e3b;
+        color: #6ee7b7;
+      }
+      h1 {
+        font-size: 52px;
+        line-height: 1.1;
+        margin: 18px 0 12px;
+      }
+      h2 {
+        font-size: 34px;
+        line-height: 1.15;
+        margin: 10px 0 18px;
+        color: #065f46;
+      }
+      .dark h2 {
+        color: #34d399;
+      }
+      p, li {
+        font-size: 18px;
+        line-height: 1.48;
+      }
+      .grid-2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 28px;
+        align-items: start;
+      }
+      .grid-3 {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 20px;
+      }
+      .card {
+        border: 1.5px solid #d6d3d1;
+        border-radius: 14px;
+        padding: 20px 22px;
+        background: #fafaf9;
+      }
+      .card h3 {
+        margin: 0 0 8px;
+        font-size: 20px;
+        color: #0f172a;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 15px;
+      }
+      th, td {
+        border: 1px solid #d6d3d1;
+        padding: 10px 12px;
+        text-align: left;
+        vertical-align: top;
+      }
+      th {
+        background: #ecfdf5;
+        color: #065f46;
+        font-weight: 700;
+      }
+      .footer {
+        display: flex;
+        justify-content: space-between;
+        font-size: 13px;
+        color: #78716c;
+        border-top: 1px solid #e7e5e4;
+        padding-top: 10px;
+      }
+      .dark .footer {
+        color: #a8a29e;
+        border-top-color: #292524;
+      }
+      .kpi {
+        font-size: 32px;
+        font-weight: 800;
+        color: #059669;
+        margin-bottom: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- SLIDE 1 -->
+    <section class="slide dark">
+      <div>
+        <span class="tag">SCALER x Flow | Build for Bharat — Round 2</span>
+        <h1>KsheerVani</h1>
+        <p style="font-size: 26px; color: #d6d3d1; max-width: 9.5in;">
+          A hands-free, voice-first milk collection ledger built for small and informal rural dairy collectors in India.
+        </p>
+      </div>
+      <div class="grid-3">
+        <div style="border: 1px solid #292524; border-radius: 12px; padding: 18px;">
+          <div style="font-size: 14px; color: #34d399; font-weight: 700;">THEME</div>
+          <div style="font-size: 20px; margin-top: 6px;">Livelihoods &amp; Small Business</div>
+        </div>
+        <div style="border: 1px solid #292524; border-radius: 12px; padding: 18px;">
+          <div style="font-size: 14px; color: #34d399; font-weight: 700;">TEAM</div>
+          <div style="font-size: 20px; margin-top: 6px;">Code flow (Ishrat Banu)</div>
+        </div>
+        <div style="border: 1px solid #292524; border-radius: 12px; padding: 18px;">
+          <div style="font-size: 14px; color: #34d399; font-weight: 700;">TARGET LANGUAGES</div>
+          <div style="font-size: 20px; margin-top: 6px;">Telugu (te-IN), English (en-IN), Hindi (hi-IN)</div>
+        </div>
+      </div>
+      <div class="footer">
+        <span>KsheerVani — Voice-First Dairy Ledger</span>
+        <span>Slide 1 / 8</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 2 -->
+    <section class="slide">
+      <div>
+        <span class="tag">1. Problem &amp; Target User</span>
+        <h2>Why Typing Fails at Village Milk Collection Points</h2>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Who Has This Problem (Explicit Scope)</h3>
+            <ul>
+              <li><strong>Small &amp; informal milk collectors</strong> and private village collection agents (not large cooperatives equipped with ₹40,000+ automated AMCU/Milkoscan PC terminals).</li>
+              <li>They measure volume manually and read standalone lactometers or fat meters during a <strong>2-hour morning and evening rush</strong> (50–100 farmers lined up with steel cans).</li>
+              <li>Agents aged 25–55 speaking Telugu, Hindi, or regional Indian English mixed with dairy terms (<em>liters, fat, cancel</em>).</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Why Voice Must Come First</h3>
+            <ul>
+              <li><strong>Wet, sticky hands:</strong> Collectors are constantly lifting heavy steel cans and handling lactometers—wiping hands to unlock a phone and tap tiny fields 80 times per shift breaks the queue.</li>
+              <li><strong>Paper register failure:</strong> Soggy paper entries, smudged digits, mental arithmetic mistakes, and monthly payout disputes with farmers.</li>
+              <li><strong>Speaking takes 2 seconds</strong> and confirms the exact rupee payout aloud through an earpiece/speaker so both collector and farmer hear it immediately.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="footer">
+        <span>Target User: Informal Rural Milk Collectors</span>
+        <span>Slide 2 / 8</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 3 -->
+    <section class="slide">
+      <div>
+        <span class="tag">2. Solution &amp; Core Flow</span>
+        <h2>One End-to-End Voice Flow Built for Noisy Sheds</h2>
+        <div class="grid-3">
+          <div class="card">
+            <div class="kpi">01</div>
+            <h3>Continuous Shift Capture</h3>
+            <p>Select one shift language (<code>te-IN</code>, <code>en-IN</code>, or <code>hi-IN</code>) and tap <strong>Start Shift</strong>. Speak naturally: <em>"Subba Rao, 14 liters, 6.2 fat"</em> or Telugu <em>"సుబ్బారావు పద్నాలుగు లీటర్లు ఆరు పాయింట్ రెండు ఫ్యాట్"</em>. High-contrast green card + &lt;3s spoken reply: <em>"Subba Rao, 14 liters, 644 rupees"</em>.</p>
+          </div>
+          <div class="card">
+            <div class="kpi">02</div>
+            <h3>Normalizer &amp; Fat Guard</h3>
+            <p>Normalizes Telugu/Hindi scripts, native digits, and decimal phrases into numbers, fuzzy-matches the pre-loaded village farmer roster (sample data), and guards outliers: if ASR drops a decimal (<code>62</code> instead of <code>6.2</code>), a double-beep holds the entry and prompts <em>"Say fat again for Subba Rao"</em>.</p>
+          </div>
+          <div class="card">
+            <div class="kpi">03</div>
+            <h3>Voice Edit &amp; Shift Close</h3>
+            <p>Say <em>"wrong entry, make it 12 liters"</em> to hear a single chime and overwrite the last entry (<code>₹644 → ₹552</code>) hands-free. Background chatter without farmer/unit words is ignored. Say <em>"close shift"</em> to lock, archive, read totals aloud, and export a sanitized CSV.</p>
+          </div>
+        </div>
+        <p style="margin-top: 16px; font-size: 15px; color: #57534e;">
+          <strong>Design Honesty:</strong> Uses a deterministic <strong>fat-only rate card</strong> (<code>₹15 + 5 × Fat%</code>; SNF excluded by design for informal collectors without SNF analyzers) and a 10-farmer <strong>sample roster</strong> (plus custom farmer registration and manual fallback form).
+        </p>
+      </div>
+      <div class="footer">
+        <span>End-to-End Core Flow</span>
+        <span>Slide 3 / 8</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 4 -->
+    <section class="slide">
+      <div>
+        <span class="tag">3. Working Model &amp; Architecture</span>
+        <h2>Single-Container, Zero-Key Architecture &amp; Security</h2>
+        <div class="grid-2">
+          <div class="card">
+            <h3>How It Runs &amp; Stores Data</h3>
+            <ul>
+              <li><strong>Single Container:</strong> Lightweight Node.js/Express server + Vite React TypeScript SPA on port <code>3000</code>. Boots cleanly with <code>docker compose up</code> and <strong>zero <code>.env</code> or API keys</strong>.</li>
+              <li><strong>Single Source of Truth:</strong> Active shift entries, archived closed shifts, and custom farmers live in browser <code>localStorage</code> with runtime validation + 1-click CSV &amp; JSON backup export.</li>
+              <li><strong>One Language Per Session:</strong> Web Speech API runs one selected recognition language per shift, avoiding cross-script garbling.</li>
+              <li><strong>Manual Fallback:</strong> Full utterance simulator, typed Manual Entry form, row delete, and 1-tap unknown-farmer registration.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Security &amp; Abuse Hardening</h3>
+            <ul>
+              <li><strong>Public Prototype Access:</strong> No login gate on the main UI (per Round 2 rules), with strict HTTP security headers (CSP, <code>X-Frame-Options: DENY</code>, <code>nosniff</code>, microphone-self Permissions-Policy).</li>
+              <li><strong>Protected Cloud ASR Proxy:</strong> Optional <code>/api/asr/transcribe</code> validates MIME/language allowlists, enforces a 1.5 MB clip limit, 20 req/min/IP rate limiting, 20s timeout, and optional <code>ASR_PROXY_SECRET</code>.</li>
+              <li><strong>CSV Formula-Injection Guard:</strong> Neutralizes leading <code>=</code>, <code>+</code>, <code>-</code>, <code>@</code> characters in transcripts/names before export (CWE-1236).</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="footer">
+        <span>Single-Container Architecture &amp; Security</span>
+        <span>Slide 4 / 8</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 5 -->
+    <section class="slide">
+      <div>
+        <span class="tag">4. Addressable Market</span>
+        <h2>Market Opportunity in Rural Indian Dairy Collection</h2>
+        <div class="grid-3">
+          <div class="card">
+            <div class="kpi">2.36 Lakh+</div>
+            <h3>Organized Dairy Cooperatives</h3>
+            <p>Village Dairy Cooperative Societies (DCS) across India connecting <strong>1.72 crore (17.2M)</strong> farmer members, procuring ~<strong>662+ lakh kg/day</strong> (NDDB Annual Report statistics).</p>
+          </div>
+          <div class="card">
+            <div class="kpi">TAM / SAM</div>
+            <h3>Informal &amp; Unorganized Collectors</h3>
+            <p>While large cooperatives adopt AMCU/DPMCU hardware, hundreds of thousands of <strong>private milk collectors, doodhiyas, and small rural collection points</strong> still operate outside automated software using paper registers.</p>
+          </div>
+          <div class="card">
+            <div class="kpi">SOM (Phase 1)</div>
+            <h3>AP, Maharashtra &amp; Gujarat</h3>
+            <p>Initial focus on <strong>15,000–25,000</strong> active informal/semi-formal village collection agents across high-yield dairy belts in Andhra Pradesh, Maharashtra, and Gujarat.</p>
+          </div>
+        </div>
+        <p style="margin-top: 18px; font-size: 16px; color: #44403c;">
+          <strong>Value Proposition:</strong> Replaces ₹40,000+ hardware lock-in with any existing Android smartphone + ₹300 wired neckband earphone, saving ~20–30 minutes per shift and eliminating monthly payout disputes.
+        </p>
+      </div>
+      <div class="footer">
+        <span>Sources: National Dairy Development Board (NDDB) &amp; PIB Cooperative Statistics</span>
+        <span>Slide 5 / 8</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 6 -->
+    <section class="slide">
+      <div>
+        <span class="tag">5. Third-Party Dependencies &amp; Risk Analysis</span>
+        <h2>Voice Providers, Models, Cost &amp; Availability Risks</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Dependency</th>
+              <th>Role in KsheerVani</th>
+              <th>Unit Cost</th>
+              <th>Availability &amp; Technical Risks</th>
+              <th>Mitigation Built In</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Browser Web Speech API</strong></td>
+              <td>Default zero-key speech recognition (<code>te-IN</code>, <code>en-IN</code>, <code>hi-IN</code>)</td>
+              <td><strong>₹0</strong> (client browser)</td>
+              <td>Requires internet + Chrome/Edge; 1 language per session; can mishear code-switched numbers in noisy sheds.</td>
+              <td>Shift language lock, native-script number normalizer, fat-range guard, ASR Probe inspector.</td>
+            </tr>
+            <tr>
+              <td><strong>Sarvam AI (<code>saaras:v2</code>)</strong></td>
+              <td>Optional Indic-tuned cloud ASR adapter</td>
+              <td><strong>₹30/hr</strong> (~₹0.50/min; ~₹160/mo for 5.3 hrs active speech)</td>
+              <td>Rural 2G/3G latency spikes, API quota limits, recurring per-minute cost.</td>
+              <td>Optional via <code>.env</code>; shows <code>"key not set"</code> when absent; short utterance clips only.</td>
+            </tr>
+            <tr>
+              <td><strong>OpenAI Whisper (<code>whisper-1</code>)</strong></td>
+              <td>Optional fallback cloud ASR adapter</td>
+              <td><strong>$0.006/min</strong> ($0.36/hr, ~₹30–31/hr)</td>
+              <td>USD billing exposure; lower rural Telugu dialect accuracy vs Indic-specific models.</td>
+              <td>Optional adapter behind rate-limited proxy; easily swappable.</td>
+            </tr>
+            <tr>
+              <td><strong>Web SpeechSynthesis &amp; Web Audio API</strong></td>
+              <td>&lt;3s earpiece confirmation &amp; chimes/beeps</td>
+              <td><strong>₹0</strong> (on-device)</td>
+              <td>OS TTS voice availability varies across low-cost Android phones.</td>
+              <td>Web Audio earcons work on every browser even if TTS voices are limited.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="footer">
+        <span>Sources: Sarvam AI &amp; OpenAI public API pricing (active speech estimate: 80 entries × 4s × 2 shifts/day ≈ 5.3 hrs/mo)</span>
+        <span>Slide 6 / 8</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 7 -->
+    <section class="slide">
+      <div>
+        <span class="tag">6. Go-To-Market (GTM) Plan</span>
+        <h2>Bottom-Up Rural Distribution &amp; Monetization</h2>
+        <div class="grid-3">
+          <div class="card">
+            <h3>Phase 1: Village Shadow Pilots</h3>
+            <ul>
+              <li>Partner with <strong>20 informal collectors</strong> in Peddapuram / East Godavari (AP) and Kolhapur (MH) during morning rushes.</li>
+              <li>Use the built-in <strong>ASR Probe</strong> to capture real dialect transcripts and expand regional number &amp; name tables.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Phase 2: Hardware &amp; Chilling Hubs</h3>
+            <ul>
+              <li>Distribute via <strong>local fat-meter / lactometer dealers</strong> and private chilling centers (agents visit hubs daily to drop off cans).</li>
+              <li>Offer zero-setup mobile web onboarding + pre-loaded village farmer CSV import.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Phase 3: Sustainable Pricing</h3>
+            <ul>
+              <li><strong>Free Tier:</strong> Browser Web Speech + local ledger + CSV export (₹0 cost to serve).</li>
+              <li><strong>Pro Tier (₹149/month):</strong> Cloud Indic ASR (Sarvam) for noisy sheds + automated WhatsApp farmer payout slips + multi-device cloud backup.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="footer">
+        <span>Go-To-Market &amp; Unit Economics</span>
+        <span>Slide 7 / 8</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 8 -->
+    <section class="slide">
+      <div>
+        <span class="tag">7. Round 3 Roadmap &amp; Summary</span>
+        <h2>Ready Today, Engineered for Rural Scale</h2>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Proven in Round 2 Prototype</h3>
+            <ul>
+              <li>End-to-end voice-first dairy shift flow in <strong>Telugu, English &amp; Hindi</strong>.</li>
+              <li>17/17 automated Vitest unit tests covering multilingual numbers, fuzzy farmer matching, fat-range guard, voice overwrites, and CSV security.</li>
+              <li>Single-container Docker Compose boot with <strong>zero secret keys required</strong>.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Round 3 Next Milestones</h3>
+            <ul>
+              <li><strong>Real Collector Field Benchmarks:</strong> Word Error Rate (WER) &amp; task-time comparison vs paper registers in live noisy collection sheds.</li>
+              <li><strong>Custom Village CSV Import &amp; Rate Cards:</strong> Upload existing farmer lists and buffalo/cow tiered fat+SNF tables.</li>
+              <li><strong>WhatsApp Payout Receipts:</strong> 1-tap end-of-shift farmer summary sharing.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="footer">
+        <span>Team: Code flow • KsheerVani</span>
+        <span>Slide 8 / 8</span>
+      </div>
+    </section>
+  </body>
+</html>
