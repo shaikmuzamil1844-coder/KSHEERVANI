@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildShiftCsv, csvEscape } from '../csvExport';
 import { normalizeTranscript } from '../numberNormalizer';
-import { parseUtterance } from '../parser';
+import { parseUtterance, parseUtterances } from '../parser';
 import { computePayout, getRatePerLiter } from '../rateCard';
 import { SAMPLE_ROSTER } from '../roster';
 import type { LedgerEntry, ParserContext } from '../types';
@@ -266,5 +266,79 @@ describe('csvExport formula-injection neutralization', () => {
     );
     expect(csv).toContain("'=HYPERLINK");
     expect(csv).toContain('450.00');
+  });
+});
+
+describe('flexible volume-only notes, balance notes, and auto-added names', () => {
+  it('parses multi-clause "Venkatesh 15 liters and Suresh 200 balance" in one utterance', () => {
+    const outcomes = parseUtterances(
+      'Venkatesh 15 liters and Suresh 200 balance',
+      makeContext({ allowVolumeOnly: true, autoRegisterNames: true }),
+    );
+    expect(outcomes).toHaveLength(2);
+
+    const first = outcomes[0];
+    expect(first.kind).toBe('logged');
+    if (first.kind === 'logged') {
+      expect(first.entryKind).toBe('milk_pending_fat');
+      expect(first.farmer.name).toBe('Venkatesh');
+      expect(first.liters).toBe(15);
+      expect(first.fat).toBeNull();
+    }
+
+    const second = outcomes[1];
+    expect(second.kind).toBe('logged');
+    if (second.kind === 'logged') {
+      expect(second.entryKind).toBe('balance');
+      expect(second.farmer.name).toBe('Suresh');
+      expect(second.newFarmerAdded).toBe(true);
+      expect(second.balanceInr).toBe(200);
+      expect(second.noteLabel).toBe('Balance');
+    }
+  });
+
+  it('prices a fat-pending pour when fat is spoken later and keeps 62 fat guard active', () => {
+    const pendingPour: LedgerEntry = {
+      id: 'E9',
+      timestamp: '06:40:00',
+      entryKind: 'milk_pending_fat',
+      farmerId: 'F03',
+      farmerName: 'Venkatesh',
+      liters: 15,
+      fat: null,
+      ratePerLiter: 0,
+      payoutInr: 0,
+      rawTranscript: 'Venkatesh 15 liters',
+    };
+    const priced = parseUtterance(
+      'Venkatesh 6.0 fat',
+      makeContext({ entries: [pendingPour], allowVolumeOnly: true, autoRegisterNames: true }),
+    );
+    expect(priced.kind).toBe('updated');
+    if (priced.kind === 'updated') {
+      expect(priced.targetEntryId).toBe('E9');
+      expect(priced.fat).toBe(6);
+      expect(priced.payoutInr).toBe(675);
+    }
+
+    const guard = parseUtterance(
+      'Subba Rao, 14 liters, 62 fat',
+      makeContext({ allowVolumeOnly: true, autoRegisterNames: true }),
+    );
+    expect(guard.kind).toBe('reprompt');
+    if (guard.kind === 'reprompt') {
+      expect(guard.pending.suggestedFat).toBe(6.2);
+    }
+  });
+
+  it('preserves currency numbers in balance notes and still ignores chatter', () => {
+    expect(normalizeTranscript('Suresh 200 rupees balance')).toBe('Suresh 200 balance');
+    expect(normalizeTranscript('సురేష్ 200 బ్యాలెన్స్')).toBe('సురేష్ 200 balance');
+
+    const noise = parseUtterance(
+      'bring the steel can over here',
+      makeContext({ allowVolumeOnly: true, autoRegisterNames: true }),
+    );
+    expect(noise.kind).toBe('ignored_noise');
   });
 });

@@ -10,6 +10,13 @@ const STOP_WORDS = new Set([
   'liter',
   'fat',
   'milk',
+  'balance',
+  'advance',
+  'paid',
+  'due',
+  'rupees',
+  'rs',
+  'inr',
   'wrong',
   'entry',
   'make',
@@ -25,7 +32,51 @@ const STOP_WORDS = new Set([
   'and',
   'the',
   'of',
+  'give',
+  'gave',
+  'add',
+  'note',
 ]);
+
+const NON_NAME_PLACEHOLDERS = new Set([
+  'unknown',
+  'someone',
+  'anyone',
+  'nobody',
+  'bring',
+  'move',
+  'steel',
+  'can',
+  'over',
+  'here',
+  'there',
+  'please',
+  'aside',
+]);
+
+function toDisplayCase(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
+/**
+ * Extracts a new farmer name from spoken text when auto-registering names
+ * not yet in the pre-loaded roster (e.g. "Suresh 200 balance").
+ */
+export function extractAutoFarmerName(normalizedText: string): string | null {
+  const cleaned = normalizeNameText(normalizedText);
+  if (!cleaned) return null;
+  const words = cleaned
+    .split(' ')
+    .filter((w) => w && !STOP_WORDS.has(w) && !NON_NAME_PLACEHOLDERS.has(w));
+  if (words.length === 0 || words.length > 3) return null;
+  const joined = words.join(' ');
+  if (joined.length < 2) return null;
+  return toDisplayCase(joined);
+}
 
 function normalizeNameText(input: string): string {
   return input

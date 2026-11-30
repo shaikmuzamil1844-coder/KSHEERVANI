@@ -31,7 +31,7 @@ import {
 } from './lib/earcons';
 import { matchFarmerFromRoster } from './lib/fuzzyMatch';
 import { normalizeTranscript } from './lib/numberNormalizer';
-import { parseUtterance } from './lib/parser';
+import { parseUtterance, parseUtterances } from './lib/parser';
 import {
   computePayout,
   isFatInValidRange,
@@ -131,11 +131,12 @@ const LANGUAGE_OPTIONS: Array<{ code: ShiftLanguage; label: string; sampleHint: 
 const DEMO_PHRASES = [
   { label: '1. Subba Rao (EN)', text: 'Subba Rao, 14 liters, 6.2 fat' },
   { label: '2. Venkatesh (TE)', text: 'వెంకటేష్ పది లీటర్లు ఆరు పాయింట్ సున్నా ఫ్యాట్' },
-  { label: '3. Bad Fat (62)', text: 'Lakshmi Devi, 8.5 liters, 62 fat' },
-  { label: '4. Fix Fat (5.4)', text: '5.4' },
-  { label: '5. Edit Last', text: 'wrong entry, make it 12 liters' },
-  { label: '6. Noise', text: 'bring the steel can over here' },
-  { label: '7. Close Shift', text: 'close shift' },
+  { label: '3. Note + Balance', text: 'Venkatesh 15 liters and Suresh 200 balance' },
+  { label: '4. Bad Fat (62)', text: 'Lakshmi Devi, 8.5 liters, 62 fat' },
+  { label: '5. Fix Fat (5.4)', text: '5.4' },
+  { label: '6. Edit Last', text: 'wrong entry, make it 12 liters' },
+  { label: '7. Noise', text: 'bring the steel can over here' },
+  { label: '8. Close Shift', text: 'close shift' },
 ];
 
 function nowTimeStr(): string {
@@ -220,7 +221,8 @@ export default function App() {
   const totals = useMemo(() => {
     const totalLiters = Math.round(entries.reduce((s, e) => s + e.liters, 0) * 100) / 100;
     const totalCash = Math.round(entries.reduce((s, e) => s + e.payoutInr, 0) * 100) / 100;
-    return { count: entries.length, totalLiters, totalCash };
+    const totalBalance = Math.round(entries.reduce((s, e) => s + (e.balanceInr ?? 0), 0) * 100) / 100;
+    return { count: entries.length, totalLiters, totalCash, totalBalance };
   }, [entries]);
 
   const stopRecognition = useCallback(() => {
@@ -285,130 +287,197 @@ export default function App() {
         return;
       }
 
-      const outcome: ParseOutcome = parseUtterance(rawText, {
+      const outcomes: ParseOutcome[] = parseUtterances(rawText, {
         shiftOpen: cur.shiftOpen,
         language: cur.language,
         roster: activeRoster,
         entries: cur.entries,
         pendingEntry: cur.pendingEntry,
+        allowVolumeOnly: true,
+        autoRegisterNames: true,
       });
 
-      if (outcome.kind === 'logged') {
-        const newEntry: LedgerEntry = {
-          id: `E-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-          timestamp: nowTimeStr(),
-          farmerId: outcome.farmer.id,
-          farmerName: outcome.farmer.name,
-          liters: outcome.liters,
-          fat: outcome.fat,
-          ratePerLiter: outcome.ratePerLiter,
-          payoutInr: outcome.payoutInr,
-          rawTranscript: rawText,
-        };
-        setEntries((prev) => [newEntry, ...prev]);
-        setPendingEntry(null);
-        setStatusCard({
-          tone: 'green',
-          title: `${outcome.farmer.name} — ${outcome.liters} L @ ${outcome.fat}% fat`,
-          subtitle: `Rate ${formatInr(outcome.ratePerLiter)}/L • Spoken: "${outcome.spokenReply}"`,
-          payout: outcome.payoutInr,
-        });
-        playSuccessChime();
-        speakWithEchoGuard(outcome.spokenReply, cur.ttsEnabled);
-        return;
-      }
+      const spokenParts: string[] = [];
+      let nextEntries = [...cur.entries];
+      let nextRoster = [...activeRoster];
+      let nextPending = cur.pendingEntry;
+      let playedChime: 'success' | 'edit' | 'beep' | 'lock' | null = null;
+      let latestCard: StatusCard = null;
 
-      if (outcome.kind === 'updated') {
-        setEntries((prev) =>
-          prev.map((item) =>
+      for (const outcome of outcomes) {
+        if (outcome.kind === 'logged') {
+          if (outcome.newFarmerAdded && !nextRoster.some((f) => f.id === outcome.farmer.id)) {
+            nextRoster = [...nextRoster, outcome.farmer];
+          }
+          const newEntry: LedgerEntry = {
+            id: `E-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            timestamp: nowTimeStr(),
+            entryKind: outcome.entryKind,
+            farmerId: outcome.farmer.id,
+            farmerName: outcome.farmer.name,
+            liters: outcome.liters,
+            fat: outcome.fat,
+            ratePerLiter: outcome.ratePerLiter,
+            payoutInr: outcome.payoutInr,
+            balanceInr: outcome.balanceInr,
+            noteLabel: outcome.noteLabel,
+            rawTranscript: rawText,
+          };
+          nextEntries = [newEntry, ...nextEntries];
+          nextPending = null;
+          playedChime = 'success';
+          spokenParts.push(outcome.spokenReply);
+
+          if (outcome.entryKind === 'balance') {
+            latestCard = {
+              tone: 'blue',
+              title:
+                outcomes.length > 1
+                  ? `${outcomes.length} Notes Logged (${outcome.farmer.name} ${outcome.noteLabel || 'Balance'})`
+                  : `${outcome.farmer.name} — ${outcome.noteLabel || 'Balance'} Note`,
+              subtitle: `Spoken: "${spokenParts.join('. ')}"${outcome.newFarmerAdded ? ' • Auto-added to roster' : ''}`,
+              payout: outcome.balanceInr,
+            };
+          } else if (outcome.entryKind === 'milk_pending_fat') {
+            latestCard = {
+              tone: 'green',
+              title: `${outcome.farmer.name} — ${outcome.liters} L (Fat Pending)`,
+              subtitle: `Say "${outcome.farmer.name} <fat> fat" later to compute payout • Spoken: "${outcome.spokenReply}"`,
+            };
+          } else {
+            latestCard = {
+              tone: 'green',
+              title: `${outcome.farmer.name} — ${outcome.liters} L @ ${outcome.fat}% fat`,
+              subtitle: `Rate ${formatInr(outcome.ratePerLiter)}/L • Spoken: "${outcome.spokenReply}"`,
+              payout: outcome.payoutInr,
+            };
+          }
+          continue;
+        }
+
+        if (outcome.kind === 'updated') {
+          nextEntries = nextEntries.map((item) =>
             item.id === outcome.targetEntryId
               ? {
                   ...item,
+                  entryKind:
+                    item.entryKind === 'balance'
+                      ? 'balance'
+                      : outcome.fat === null
+                        ? 'milk_pending_fat'
+                        : 'milk',
                   liters: outcome.liters,
                   fat: outcome.fat,
                   ratePerLiter: outcome.ratePerLiter,
-                  payoutInr: outcome.payoutInr,
+                  payoutInr: item.entryKind === 'balance' ? 0 : outcome.payoutInr,
+                  balanceInr: item.entryKind === 'balance' ? outcome.payoutInr : item.balanceInr,
                   edited: true,
-                  editHistory: [...(item.editHistory ?? []), `${item.liters}L/${item.fat}% -> ${outcome.liters}L/${outcome.fat}%`],
+                  editHistory: [
+                    ...(item.editHistory ?? []),
+                    item.entryKind === 'balance'
+                      ? `₹${item.balanceInr ?? 0} -> ₹${outcome.payoutInr}`
+                      : `${item.liters}L/${item.fat ?? 'pending'}% -> ${outcome.liters}L/${outcome.fat ?? 'pending'}%`,
+                  ],
                 }
               : item,
-          ),
-        );
-        setPendingEntry(null);
-        setStatusCard({
-          tone: 'blue',
-          title: `Updated ${outcome.farmer.name} — ${outcome.liters} L @ ${outcome.fat}% fat`,
-          subtitle: `Spoken: "${outcome.spokenReply}"`,
-          payout: outcome.payoutInr,
-        });
-        playEditChime();
-        speakWithEchoGuard(outcome.spokenReply, cur.ttsEnabled);
-        return;
-      }
-
-      if (outcome.kind === 'cancelled') {
-        setEntries((prev) => prev.filter((item) => item.id !== outcome.targetEntryId));
-        setPendingEntry(null);
-        setStatusCard({
-          tone: 'slate',
-          title: `Cancelled last entry (${outcome.farmerName})`,
-          subtitle: outcome.spokenReply,
-        });
-        playEditChime();
-        speakWithEchoGuard(outcome.spokenReply, cur.ttsEnabled);
-        return;
-      }
-
-      if (outcome.kind === 'reprompt') {
-        setPendingEntry(outcome.pending);
-        setStatusCard({
-          tone: 'amber',
-          title: outcome.spokenReply,
-          subtitle: outcome.screenHint,
-          detail: `Heard: "${rawText}"`,
-        });
-        playDoubleBeep();
-        speakWithEchoGuard(outcome.spokenReply, cur.ttsEnabled);
-        return;
-      }
-
-      if (outcome.kind === 'close_shift') {
-        if (cur.entries.length > 0) {
-          const totalLiters = Math.round(cur.entries.reduce((s, e) => s + e.liters, 0) * 100) / 100;
-          const totalCashInr = Math.round(cur.entries.reduce((s, e) => s + e.payoutInr, 0) * 100) / 100;
-          const record: ShiftRecord = {
-            id: `SH-${Date.now()}`,
-            startedAt: cur.shiftStartedAt || nowTimeStr(),
-            closedAt: nowTimeStr(),
-            language: cur.language,
-            totalEntries: cur.entries.length,
-            totalLiters,
-            totalCashInr,
-            entries: cur.entries,
+          );
+          nextPending = null;
+          playedChime = 'edit';
+          spokenParts.push(outcome.spokenReply);
+          latestCard = {
+            tone: 'blue',
+            title:
+              outcome.fat === null
+                ? `Updated ${outcome.farmer.name} — ${outcome.liters} L (Fat Pending)`
+                : `Updated ${outcome.farmer.name} — ${outcome.liters} L @ ${outcome.fat}% fat`,
+            subtitle: `Spoken: "${outcome.spokenReply}"`,
+            payout: outcome.payoutInr,
           };
-          setShiftHistory((prev) => [record, ...prev]);
+          continue;
         }
-        setShiftOpen(false);
-        setShiftLocked(true);
-        setPendingEntry(null);
-        stopRecognition();
-        setStatusCard({
-          tone: 'blue',
-          title: 'Shift Locked & Archived',
-          subtitle: outcome.spokenReply,
-        });
-        playShiftLockChime();
-        speakWithEchoGuard(outcome.spokenReply, cur.ttsEnabled);
-        return;
+
+        if (outcome.kind === 'cancelled') {
+          nextEntries = nextEntries.filter((item) => item.id !== outcome.targetEntryId);
+          nextPending = null;
+          playedChime = 'edit';
+          spokenParts.push(outcome.spokenReply);
+          latestCard = {
+            tone: 'slate',
+            title: `Cancelled last entry (${outcome.farmerName})`,
+            subtitle: outcome.spokenReply,
+          };
+          continue;
+        }
+
+        if (outcome.kind === 'reprompt') {
+          nextPending = outcome.pending;
+          playedChime = 'beep';
+          spokenParts.push(outcome.spokenReply);
+          latestCard = {
+            tone: 'amber',
+            title: outcome.spokenReply,
+            subtitle: outcome.screenHint,
+            detail: `Heard: "${rawText}"`,
+          };
+          continue;
+        }
+
+        if (outcome.kind === 'close_shift') {
+          if (nextEntries.length > 0) {
+            const totalLiters = Math.round(nextEntries.reduce((s, e) => s + e.liters, 0) * 100) / 100;
+            const totalCashInr = Math.round(nextEntries.reduce((s, e) => s + e.payoutInr, 0) * 100) / 100;
+            const record: ShiftRecord = {
+              id: `SH-${Date.now()}`,
+              startedAt: cur.shiftStartedAt || nowTimeStr(),
+              closedAt: nowTimeStr(),
+              language: cur.language,
+              totalEntries: nextEntries.length,
+              totalLiters,
+              totalCashInr,
+              entries: nextEntries,
+            };
+            setShiftHistory((prev) => [record, ...prev]);
+          }
+          setShiftOpen(false);
+          setShiftLocked(true);
+          nextPending = null;
+          stopRecognition();
+          playedChime = 'lock';
+          spokenParts.push(outcome.spokenReply);
+          latestCard = {
+            tone: 'blue',
+            title: 'Shift Locked & Archived',
+            subtitle: outcome.spokenReply,
+          };
+          continue;
+        }
+
+        if (outcomes.length === 1) {
+          latestCard = {
+            tone: 'slate',
+            title: 'Ignored Non-Entry Speech',
+            subtitle: outcome.reason,
+            detail: `Raw: "${rawText}"`,
+          };
+        }
       }
 
-      // ignored_noise
-      setStatusCard({
-        tone: 'slate',
-        title: 'Ignored Non-Entry Speech',
-        subtitle: outcome.reason,
-        detail: `Raw: "${rawText}"`,
-      });
+      if (nextRoster !== activeRoster) {
+        setRoster(nextRoster);
+        stateRef.current.roster = nextRoster;
+      }
+      setEntries(nextEntries);
+      setPendingEntry(nextPending);
+      if (latestCard) setStatusCard(latestCard);
+
+      if (playedChime === 'success') playSuccessChime();
+      else if (playedChime === 'edit') playEditChime();
+      else if (playedChime === 'beep') playDoubleBeep();
+      else if (playedChime === 'lock') playShiftLockChime();
+
+      if (spokenParts.length > 0) {
+        speakWithEchoGuard(spokenParts.join('. '), cur.ttsEnabled);
+      }
     },
     [speakWithEchoGuard, stopRecognition],
   );
@@ -435,6 +504,7 @@ export default function App() {
       rec.lang = stateRef.current.language;
 
       rec.onresult = (event: SpeechRecognitionEventLike) => {
+        setMicError(null);
         if (Date.now() < ttsEchoGuardUntilRef.current) {
           setInterimText('');
           return;
@@ -1370,7 +1440,7 @@ export default function App() {
                   value={manualInput}
                   onChange={(e) => setManualInput(e.target.value)}
                   disabled={!shiftOpen}
-                  placeholder='Type or paste utterance (e.g. "Rama 10 liters 6.0 fat" or "wrong entry, make it 12 liters")'
+                  placeholder='Speak or type (e.g. "Venkatesh 15 liters and Suresh 200 balance", "Subba Rao 14 liters 6.2 fat")'
                   className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-white placeholder:text-stone-500 focus:border-emerald-500 focus:outline-none disabled:opacity-40"
                 />
                 <button
@@ -1384,10 +1454,10 @@ export default function App() {
             </section>
 
             {/* Summary KPIs + Shift Ledger Table */}
-            <section className="grid gap-3 sm:grid-cols-3">
+            <section className="grid gap-3 sm:grid-cols-4">
               <div className="rounded-2xl border border-stone-800 bg-stone-900 p-4">
                 <div className="text-xs font-semibold uppercase tracking-wider text-stone-400">
-                  Farmers Logged
+                  Entries Logged
                 </div>
                 <div className="mt-1 text-2xl font-bold text-white">{totals.count}</div>
               </div>
@@ -1399,9 +1469,15 @@ export default function App() {
               </div>
               <div className="rounded-2xl border border-stone-800 bg-stone-900 p-4">
                 <div className="text-xs font-semibold uppercase tracking-wider text-stone-400">
-                  Total Cash Payable
+                  Milk Cash Payable
                 </div>
                 <div className="mt-1 text-2xl font-bold text-white">{formatInr(totals.totalCash)}</div>
+              </div>
+              <div className="rounded-2xl border border-stone-800 bg-stone-900 p-4">
+                <div className="text-xs font-semibold uppercase tracking-wider text-stone-400">
+                  Balance / Advance Notes
+                </div>
+                <div className="mt-1 text-2xl font-bold text-sky-400">{formatInr(totals.totalBalance)}</div>
               </div>
             </section>
 
@@ -1433,40 +1509,72 @@ export default function App() {
                         </td>
                       </tr>
                     ) : (
-                      entries.map((entry) => (
-                        <tr key={entry.id} className="hover:bg-stone-800/30">
-                          <td className="px-4 py-3 font-mono text-xs text-stone-400">{entry.timestamp}</td>
-                          <td className="px-4 py-3">
-                            <div className="font-semibold text-white">
-                              {entry.farmerName}
-                              {entry.edited && (
-                                <span className="ml-2 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
-                                  Edited
-                                </span>
+                      entries.map((entry) => {
+                        const isBalance = entry.entryKind === 'balance';
+                        const isPendingFat = entry.entryKind === 'milk_pending_fat' || entry.fat === null;
+                        return (
+                          <tr key={entry.id} className="hover:bg-stone-800/30">
+                            <td className="px-4 py-3 font-mono text-xs text-stone-400">{entry.timestamp}</td>
+                            <td className="px-4 py-3">
+                              <div className="flex flex-wrap items-center gap-1.5 font-semibold text-white">
+                                <span>{entry.farmerName}</span>
+                                {isBalance && (
+                                  <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
+                                    {entry.noteLabel || 'Balance'}
+                                  </span>
+                                )}
+                                {!isBalance && isPendingFat && (
+                                  <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                                    Fat Pending
+                                  </span>
+                                )}
+                                {entry.edited && (
+                                  <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
+                                    Edited
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-xs text-stone-500">&quot;{entry.rawTranscript}&quot;</div>
+                            </td>
+                            <td className="px-4 py-3 text-right font-medium text-stone-200">
+                              {isBalance ? '—' : `${entry.liters} L`}
+                            </td>
+                            <td className="px-4 py-3 text-right font-medium text-stone-200">
+                              {isBalance ? '—' : entry.fat === null ? 'Pending' : `${entry.fat.toFixed(1)}%`}
+                            </td>
+                            <td className="px-4 py-3 text-right text-stone-400">
+                              {isBalance || entry.fat === null ? '—' : formatInr(entry.ratePerLiter)}
+                            </td>
+                            <td
+                              className={`px-4 py-3 text-right font-bold ${
+                                isBalance
+                                  ? 'text-sky-400'
+                                  : isPendingFat
+                                    ? 'text-amber-300'
+                                    : 'text-emerald-400'
+                              }`}
+                            >
+                              {isBalance
+                                ? formatInr(entry.balanceInr ?? 0)
+                                : isPendingFat
+                                  ? 'Pending'
+                                  : formatInr(entry.payoutInr)}
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              {shiftOpen && (
+                                <button
+                                  type="button"
+                                  title="Delete entry"
+                                  onClick={() => handleDeleteEntry(entry.id)}
+                                  className="rounded p-1 text-stone-500 hover:bg-stone-800 hover:text-rose-400"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
                               )}
-                            </div>
-                            <div className="text-xs text-stone-500">&quot;{entry.rawTranscript}&quot;</div>
-                          </td>
-                          <td className="px-4 py-3 text-right font-medium text-stone-200">{entry.liters} L</td>
-                          <td className="px-4 py-3 text-right font-medium text-stone-200">{entry.fat.toFixed(1)}%</td>
-                          <td className="px-4 py-3 text-right text-stone-400">{formatInr(entry.ratePerLiter)}</td>
-                          <td className="px-4 py-3 text-right font-bold text-emerald-400">
-                            {formatInr(entry.payoutInr)}
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            {shiftOpen && (
-                              <button
-                                type="button"
-                                title="Delete entry"
-                                onClick={() => handleDeleteEntry(entry.id)}
-                                className="rounded p-1 text-stone-500 hover:bg-stone-800 hover:text-rose-400"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      ))
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>

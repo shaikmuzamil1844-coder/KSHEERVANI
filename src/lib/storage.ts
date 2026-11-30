@@ -14,6 +14,7 @@ interface StoredShiftState {
 function isValidLedgerEntry(val: unknown): val is LedgerEntry {
   if (!val || typeof val !== 'object') return false;
   const e = val as Record<string, unknown>;
+  const fatOk = e.fat === null || (typeof e.fat === 'number' && Number.isFinite(e.fat));
   return (
     typeof e.id === 'string' &&
     typeof e.timestamp === 'string' &&
@@ -21,8 +22,7 @@ function isValidLedgerEntry(val: unknown): val is LedgerEntry {
     typeof e.farmerName === 'string' &&
     typeof e.liters === 'number' &&
     Number.isFinite(e.liters) &&
-    typeof e.fat === 'number' &&
-    Number.isFinite(e.fat) &&
+    fatOk &&
     typeof e.ratePerLiter === 'number' &&
     Number.isFinite(e.ratePerLiter) &&
     typeof e.payoutInr === 'number' &&

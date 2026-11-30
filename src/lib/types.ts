@@ -1,5 +1,7 @@
 export type ShiftLanguage = 'te-IN' | 'en-IN' | 'hi-IN';
 
+export type EntryKind = 'milk' | 'milk_pending_fat' | 'balance';
+
 export interface Farmer {
   id: string;
   name: string;
@@ -12,12 +14,15 @@ export interface Farmer {
 export interface LedgerEntry {
   id: string;
   timestamp: string;
+  entryKind?: EntryKind;
   farmerId: string;
   farmerName: string;
   liters: number;
-  fat: number;
+  fat: number | null;
   ratePerLiter: number;
   payoutInr: number;
+  balanceInr?: number;
+  noteLabel?: string;
   rawTranscript: string;
   edited?: boolean;
   editHistory?: string[];
@@ -52,16 +57,22 @@ export interface ParserContext {
   roster: Farmer[];
   entries: LedgerEntry[];
   pendingEntry: PendingEntry | null;
+  allowVolumeOnly?: boolean;
+  autoRegisterNames?: boolean;
 }
 
 export type ParseOutcome =
   | {
       kind: 'logged';
+      entryKind: EntryKind;
       farmer: Farmer;
+      newFarmerAdded?: boolean;
       liters: number;
-      fat: number;
+      fat: number | null;
       ratePerLiter: number;
       payoutInr: number;
+      balanceInr?: number;
+      noteLabel?: string;
       spokenReply: string;
       normalizedText: string;
     }
@@ -70,7 +81,7 @@ export type ParseOutcome =
       targetEntryId: string;
       farmer: Farmer;
       liters: number;
-      fat: number;
+      fat: number | null;
       ratePerLiter: number;
       payoutInr: number;
       spokenReply: string;

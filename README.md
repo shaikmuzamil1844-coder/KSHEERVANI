@@ -30,14 +30,16 @@ Switch Shift Recognition Language to `English India (en-IN)` and click `Start Sh
    Plays a double beep, holds the entry on an amber card (`Fat 62% out of range (2.5–11.0). Did you mean 6.2%?`), and asks `"Say fat again for Lakshmi Devi"`.
 4. Say: `"5.4"`
    Completes the held entry (`Lakshmi Devi — 8.5 L @ 5.4% fat`, payout `₹357`) and speaks `"Lakshmi Devi, 8.5 liters, 357 rupees"`.
-5. Say: `"close shift"`
-   Locks and archives the ledger, speaks `"Shift closed. 2 entries, 20.5 liters, total payable 909 rupees"`, and enables CSV download.
+5. Say: `"Venkatesh 15 liters and Suresh 200 balance"`
+   Splits on `and`, logs `Venkatesh` as `15 L (Fat Pending)` and auto-adds `Suresh` with a `₹200` balance note. Later saying `"Venkatesh 6.0 fat"` prices his pending pour (`₹675`).
+6. Say: `"close shift"`
+   Locks and archives the ledger, speaks `"Shift closed. 4 entries, 35.5 liters, total payable 1584 rupees, balance notes 200 rupees"`, and enables CSV download.
 
 ## What is implemented
 
-- Utterance parser (`src/lib/parser.ts`): extracts farmer, liters, and fat, handles edit/cancel/close commands, and ignores utterances lacking a farmer match or dairy unit.
+- Utterance parser (`src/lib/parser.ts`): splits multi-clause phrases (`and`, `మరియు`, `और`), extracts milk pours, pending-fat pours, and balance/advance/paid notes, handles edit/cancel/close commands, and ignores utterances lacking a farmer match or dairy/balance unit.
 - Multilingual number normalizer (`src/lib/numberNormalizer.ts`): converts Telugu digits/number words, Devanagari digits/Hindi number words, English words, currency strings (`₹644`), and common ASR homophones (`lighters`, `fact`) into numbers and canonical units.
-- Fuzzy roster matcher (`src/lib/fuzzyMatch.ts`): Levenshtein matching across English, Telugu, and Hindi spellings in `src/lib/roster.ts`, prompting when two names score close (such as `Ramaiah` and `Rama Rao`).
+- Fuzzy roster matcher (`src/lib/fuzzyMatch.ts`): Levenshtein matching across English, Telugu, and Hindi spellings in `src/lib/roster.ts`, prompting when two names score close (`Ramaiah` and `Rama Rao`) and auto-adding genuinely new spoken names during a shift.
 - Sample fat-only rate card and guard (`src/lib/rateCard.ts`): computes `15 + fat * 5` INR/L as a sample pricing card, rejects fat outside `2.5%` to `11.0%`, and suggests decimal fixes for integers like `62`.
 - Voice feedback and echo guard (`src/lib/earcons.ts`, `src/App.tsx`): Web Audio tones, Web Speech API TTS under 3 seconds, and a speaking window guard so speaker output is not re-transcribed by the mic.
 - Ledger persistence and export (`src/lib/storage.ts`, `src/lib/csvExport.ts`): saves active shifts, closed shift history, and custom farmers in browser `localStorage`, with CSV and JSON backup downloads.
@@ -51,10 +53,10 @@ Switch Shift Recognition Language to `English India (en-IN)` and click `Start Sh
 
 ## Known limitations
 
-- Sample roster: only 10 pre-loaded sample farmers exist in `src/lib/roster.ts`; extra names must be added via the Roster drawer or `+ Add & Log`.
+- Sample roster: 10 pre-loaded sample farmers exist in `src/lib/roster.ts`; any new spoken name is auto-added locally during the shift.
 - Sample fat-only rate card: pricing uses a sample formula (`15 + fat * 5`) and ignores SNF, because the target user does not have an electronic SNF analyzer. Real dairy procurement tables would replace this in production.
 - One language per shift: the Web Speech API takes a single `lang` tag per session, so mixing Telugu and Hindi in the same session is not supported.
-- Tested vs untested speech paths: `en-IN` was tested on a real Edge microphone in a quiet room (where we saw and patched mishearings like `"Lighters"` and TTS echo `"₹644"`). `te-IN` Telugu and `hi-IN` Hindi normalization are only verified with typed text and Vitest unit tests, not live native speakers in a noisy dairy shed. Upstream `saaras:v2` and `whisper-1` requests with real API keys are untested.
+- Tested vs untested speech paths: `en-IN` and `te-IN` were tested on a real Edge microphone in a quiet room (where we saw and patched mishearings like `"Lighters"`, TTS echo `"₹644"`, and transient `network` notices). Live speech in a noisy dairy shed and `hi-IN` live microphone speech are untested (`hi-IN` is verified with typed text and Vitest unit tests). Upstream `saaras:v2` and `whisper-1` requests with real API keys are untested.
 
 ## Run tests
 
@@ -64,7 +66,7 @@ npm test
 npm run build
 ```
 
-All 20 unit tests live in `src/lib/__tests__/parser.test.ts` and cover rate math, Telugu/Hindi/English normalization, fat-range reprompts, voice overwrites, ambiguous names, noise filtering, close shift, and CSV escaping.
+All 23 unit tests live in `src/lib/__tests__/parser.test.ts` and cover rate math, Telugu/Hindi/English normalization, fat-range reprompts, voice overwrites, multi-clause balance notes, ambiguous names, noise filtering, close shift, and CSV escaping.
 
 ## Team
 

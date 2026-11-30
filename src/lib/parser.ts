@@ -1,4 +1,4 @@
-import { matchFarmerFromRoster } from './fuzzyMatch';
+import { extractAutoFarmerName, matchFarmerFromRoster } from './fuzzyMatch';
 import { normalizeTranscript } from './numberNormalizer';
 import {
   computePayout,
@@ -7,7 +7,7 @@ import {
   MIN_VALID_LITERS,
   suggestDecimalFat,
 } from './rateCard';
-import type { Farmer, ParseOutcome, ParserContext } from './types';
+import type { Farmer, LedgerEntry, ParseOutcome, ParserContext } from './types';
 
 const CLOSE_SHIFT_PATTERNS = [
   /\bclose\s*shift\b/i,
@@ -69,11 +69,6 @@ function extractQuantities(normalizedText: string): ExtractedQuantities {
   let liters = litersMatch ? Number(litersMatch[1]) : undefined;
   let fat = fatMatch ? Number(fatMatch[1]) : undefined;
 
-  const findUnusedNumber = (excludeStart: number | undefined): number | undefined =>
-    numberMatches.find((m) => excludeStart === undefined || m.index < excludeStart || m.index >= excludeStart + 12)?.value;
-
-  // Positional fallback if user spoke two numbers cleanly without repeating units:
-  // e.g. "Subba Rao 14 6.2" or "Venkatesh 6 liters 6" (same numeric value twice!)
   if (liters === undefined && fat === undefined && allNumbers.length >= 2) {
     liters = allNumbers[0];
     fat = allNumbers[1];
@@ -87,21 +82,56 @@ function extractQuantities(normalizedText: string): ExtractedQuantities {
     const litIdx = litersMatch?.index;
     const other =
       litIdx === undefined
-        ? findUnusedNumber(undefined)
+        ? undefined
         : numberMatches.find((m) => m.index < litIdx || m.index >= litIdx + litersMatch![0].length)?.value;
     if (other !== undefined) fat = other;
   } else if (liters === undefined && fat === undefined && allNumbers.length === 1) {
-    // Single number without unit keyword: infer liters if no fat keyword, handled by caller/pending state
     liters = allNumbers[0];
   }
 
   return { liters, fat, allNumbers };
 }
 
-function resolveEditLast(
+function createAutoFarmer(name: string, roster: Farmer[]): Farmer {
+  const nextNum = roster.length + 1;
+  return {
+    id: `F${String(nextNum).padStart(2, '0')}`,
+    name,
+    teluguName: name,
+    hindiName: name,
+    village: 'Auto-Added',
+    aliases: [name.toLowerCase()],
+  };
+}
+
+function resolveFarmerOrAuto(
   normalizedText: string,
   context: ParserContext,
-): ParseOutcome {
+):
+  | { status: 'matched'; farmer: Farmer; newFarmerAdded: boolean }
+  | { status: 'ambiguous'; candidates: Farmer[] }
+  | { status: 'unmatched' } {
+  const farmerMatch = matchFarmerFromRoster(normalizedText, context.roster);
+  if (farmerMatch.status === 'matched') {
+    return { status: 'matched', farmer: farmerMatch.farmer, newFarmerAdded: false };
+  }
+  if (farmerMatch.status === 'ambiguous') {
+    return { status: 'ambiguous', candidates: farmerMatch.candidates };
+  }
+  if (context.autoRegisterNames) {
+    const autoName = extractAutoFarmerName(normalizedText);
+    if (autoName) {
+      return {
+        status: 'matched',
+        farmer: createAutoFarmer(autoName, context.roster),
+        newFarmerAdded: true,
+      };
+    }
+  }
+  return { status: 'unmatched' };
+}
+
+function resolveEditLast(normalizedText: string, context: ParserContext): ParseOutcome {
   const lastEntry = context.entries[0];
   if (!lastEntry) {
     return {
@@ -115,6 +145,29 @@ function resolveEditLast(
   const mentionsFat = /\bfat\b/i.test(normalizedText);
   const mentionsLiters = /\bliters\b/i.test(normalizedText);
 
+  if (lastEntry.entryKind === 'balance') {
+    const nextAmount = allNumbers[0];
+    if (nextAmount === undefined || nextAmount <= 0) {
+      return {
+        kind: 'ignored_noise',
+        reason: 'Edit command did not include a valid amount.',
+        normalizedText,
+      };
+    }
+    const farmer = context.roster.find((f) => f.id === lastEntry.farmerId) ?? createAutoFarmer(lastEntry.farmerName, context.roster);
+    return {
+      kind: 'updated',
+      targetEntryId: lastEntry.id,
+      farmer,
+      liters: 0,
+      fat: null,
+      ratePerLiter: 0,
+      payoutInr: nextAmount,
+      spokenReply: `Updated ${lastEntry.farmerName} ${lastEntry.noteLabel || 'balance'} to ${formatInrForSpeech(nextAmount)}`,
+      normalizedText,
+    };
+  }
+
   let nextLiters = lastEntry.liters;
   let nextFat = lastEntry.fat;
 
@@ -123,7 +176,6 @@ function resolveEditLast(
   } else if (mentionsLiters && liters !== undefined) {
     nextLiters = liters;
   } else if (allNumbers.length === 1) {
-    // Default single-number edit like "wrong entry, make it 12" updates liters
     nextLiters = allNumbers[0];
   } else if (liters !== undefined && fat !== undefined) {
     nextLiters = liters;
@@ -136,7 +188,7 @@ function resolveEditLast(
     };
   }
 
-  if (!isFatInValidRange(nextFat)) {
+  if (nextFat !== null && !isFatInValidRange(nextFat)) {
     const farmer = context.roster.find((f) => f.id === lastEntry.farmerId);
     const suggestedFat = suggestDecimalFat(nextFat);
     return {
@@ -165,7 +217,6 @@ function resolveEditLast(
     };
   }
 
-  const { ratePerLiter, payoutInr } = computePayout(nextLiters, nextFat);
   const farmer: Farmer = context.roster.find((f) => f.id === lastEntry.farmerId) ?? {
     id: lastEntry.farmerId,
     name: lastEntry.farmerName,
@@ -175,6 +226,21 @@ function resolveEditLast(
     aliases: [],
   };
 
+  if (nextFat === null) {
+    return {
+      kind: 'updated',
+      targetEntryId: lastEntry.id,
+      farmer,
+      liters: nextLiters,
+      fat: null,
+      ratePerLiter: 0,
+      payoutInr: 0,
+      spokenReply: `Updated to ${nextLiters} liters, fat pending`,
+      normalizedText,
+    };
+  }
+
+  const { ratePerLiter, payoutInr } = computePayout(nextLiters, nextFat);
   return {
     kind: 'updated',
     targetEntryId: lastEntry.id,
@@ -188,18 +254,17 @@ function resolveEditLast(
   };
 }
 
-function resolvePendingUtterance(
-  normalizedText: string,
-  context: ParserContext,
-): ParseOutcome {
+function resolvePendingUtterance(normalizedText: string, context: ParserContext): ParseOutcome {
   const pending = context.pendingEntry!;
   const { fat: extractedFat, allNumbers } = extractQuantities(normalizedText);
   const maybeNewFarmer = matchFarmerFromRoster(normalizedText, context.roster);
 
-  // If waiting on fat (missing_fat or fat_out_of_range)
-  if ((pending.reason === 'missing_fat' || pending.reason === 'fat_out_of_range') && pending.farmer && pending.liters !== undefined) {
-    // If user starts speaking a new entry with a farmer name, switch to fresh entry instead of forcing stale pending
-    if (maybeNewFarmer.status !== 'unmatched') {
+  if (
+    (pending.reason === 'missing_fat' || pending.reason === 'fat_out_of_range') &&
+    pending.farmer &&
+    pending.liters !== undefined
+  ) {
+    if (maybeNewFarmer.status !== 'unmatched' || /\b(?:balance|advance|paid)\b/i.test(normalizedText)) {
       return evaluateNewEntry(normalizedText, context);
     }
 
@@ -236,6 +301,7 @@ function resolvePendingUtterance(
     const { ratePerLiter, payoutInr } = computePayout(pending.liters, candidateFat);
     return {
       kind: 'logged',
+      entryKind: 'milk',
       farmer: pending.farmer,
       liters: pending.liters,
       fat: candidateFat,
@@ -246,12 +312,10 @@ function resolvePendingUtterance(
     };
   }
 
-  // If user spoke new numbers (e.g. "Subbarao 14 litres"), treat as a fresh entry instead of reusing stale pending liters/fat
   if (allNumbers.length > 0) {
     return evaluateNewEntry(normalizedText, context);
   }
 
-  // If waiting on ambiguous or missing farmer (name-only reply with no numbers)
   const rosterPool =
     pending.reason === 'ambiguous_farmer' && pending.candidateFarmers?.length
       ? pending.candidateFarmers
@@ -261,6 +325,19 @@ function resolvePendingUtterance(
   if (farmerMatch.status === 'matched' && pending.liters !== undefined) {
     const fatVal = extractedFat ?? (pending.badFat && isFatInValidRange(pending.badFat) ? pending.badFat : undefined);
     if (fatVal === undefined) {
+      if (context.allowVolumeOnly) {
+        return {
+          kind: 'logged',
+          entryKind: 'milk_pending_fat',
+          farmer: farmerMatch.farmer,
+          liters: pending.liters,
+          fat: null,
+          ratePerLiter: 0,
+          payoutInr: 0,
+          spokenReply: `${farmerMatch.farmer.name}, ${pending.liters} liters noted, fat pending`,
+          normalizedText,
+        };
+      }
       return {
         kind: 'reprompt',
         pending: {
@@ -277,6 +354,7 @@ function resolvePendingUtterance(
     const { ratePerLiter, payoutInr } = computePayout(pending.liters, fatVal);
     return {
       kind: 'logged',
+      entryKind: 'milk',
       farmer: farmerMatch.farmer,
       liters: pending.liters,
       fat: fatVal,
@@ -290,14 +368,63 @@ function resolvePendingUtterance(
   return evaluateNewEntry(normalizedText, context);
 }
 
-function evaluateNewEntry(normalizedText: string, context: ParserContext): ParseOutcome {
-  const { liters, fat } = extractQuantities(normalizedText);
-  const farmerMatch = matchFarmerFromRoster(normalizedText, context.roster);
+function evaluateBalanceNote(normalizedText: string, context: ParserContext): ParseOutcome {
+  const keywordMatch = normalizedText.match(/\b(balance|advance|paid)\b/i);
+  const rawKeyword = keywordMatch ? keywordMatch[1].toLowerCase() : 'balance';
+  const noteLabel = rawKeyword === 'advance' ? 'Advance' : rawKeyword === 'paid' ? 'Paid' : 'Balance';
+  const { allNumbers } = extractQuantities(normalizedText);
+  const amount = allNumbers[0];
 
+  const farmerRes = resolveFarmerOrAuto(normalizedText, context);
+  if (farmerRes.status === 'ambiguous') {
+    const names = farmerRes.candidates.map((c) => c.name).join(' or ');
+    return {
+      kind: 'reprompt',
+      pending: {
+        reason: 'ambiguous_farmer',
+        candidateFarmers: farmerRes.candidates,
+        rawTranscript: normalizedText,
+      },
+      spokenReply: `Which farmer? ${names}`,
+      screenHint: `Name unclear between ${names}. Say full name to confirm.`,
+      normalizedText,
+    };
+  }
+
+  if (farmerRes.status === 'unmatched' || amount === undefined || amount <= 0) {
+    return {
+      kind: 'ignored_noise',
+      reason: `Heard ${noteLabel.toLowerCase()} keyword, waiting for farmer name and rupee amount.`,
+      normalizedText,
+    };
+  }
+
+  return {
+    kind: 'logged',
+    entryKind: 'balance',
+    farmer: farmerRes.farmer,
+    newFarmerAdded: farmerRes.newFarmerAdded,
+    liters: 0,
+    fat: null,
+    ratePerLiter: 0,
+    payoutInr: 0,
+    balanceInr: amount,
+    noteLabel,
+    spokenReply: `${farmerRes.farmer.name}, ${formatInrForSpeech(amount)} ${noteLabel.toLowerCase()} noted`,
+    normalizedText,
+  };
+}
+
+function evaluateNewEntry(normalizedText: string, context: ParserContext): ParseOutcome {
+  if (/\b(?:balance|advance|paid)\b/i.test(normalizedText)) {
+    return evaluateBalanceNote(normalizedText, context);
+  }
+
+  const { liters, fat } = extractQuantities(normalizedText);
+  const farmerRes = resolveFarmerOrAuto(normalizedText, context);
   const hasDairyUnit = /\b(liters|fat)\b/i.test(normalizedText);
 
-  // Noise guard: ignore short background chatter lacking both a roster match and dairy unit
-  if (farmerMatch.status === 'unmatched' && !hasDairyUnit) {
+  if (farmerRes.status === 'unmatched' && !hasDairyUnit) {
     return {
       kind: 'ignored_noise',
       reason: 'Ignored background speech (no farmer name or dairy unit detected).',
@@ -305,13 +432,13 @@ function evaluateNewEntry(normalizedText: string, context: ParserContext): Parse
     };
   }
 
-  if (farmerMatch.status === 'ambiguous') {
-    const names = farmerMatch.candidates.map((c) => c.name).join(' or ');
+  if (farmerRes.status === 'ambiguous') {
+    const names = farmerRes.candidates.map((c) => c.name).join(' or ');
     return {
       kind: 'reprompt',
       pending: {
         reason: 'ambiguous_farmer',
-        candidateFarmers: farmerMatch.candidates,
+        candidateFarmers: farmerRes.candidates,
         liters,
         badFat: fat,
         rawTranscript: normalizedText,
@@ -322,7 +449,7 @@ function evaluateNewEntry(normalizedText: string, context: ParserContext): Parse
     };
   }
 
-  if (farmerMatch.status === 'unmatched') {
+  if (farmerRes.status === 'unmatched') {
     if (liters === undefined) {
       return {
         kind: 'ignored_noise',
@@ -344,8 +471,47 @@ function evaluateNewEntry(normalizedText: string, context: ParserContext): Parse
     };
   }
 
-  // Matched a farmer
-  const farmer = farmerMatch.farmer;
+  const { farmer, newFarmerAdded } = farmerRes;
+
+  // Handle fat-only follow-up for an existing fat-pending pour (e.g. "Venkatesh 6.0 fat")
+  if (liters === undefined && fat !== undefined) {
+    const pendingPour = context.entries.find(
+      (e) => e.farmerId === farmer.id && e.entryKind === 'milk_pending_fat',
+    );
+    if (pendingPour) {
+      if (!isFatInValidRange(fat)) {
+        const suggestedFat = suggestDecimalFat(fat);
+        return {
+          kind: 'reprompt',
+          pending: {
+            reason: 'fat_out_of_range',
+            farmer,
+            liters: pendingPour.liters,
+            badFat: fat,
+            suggestedFat,
+            rawTranscript: normalizedText,
+          },
+          spokenReply: `Say fat again for ${farmer.name}`,
+          screenHint: suggestedFat
+            ? `Fat ${fat}% out of range (2.5–11.0). Did you mean ${suggestedFat}%?`
+            : `Fat ${fat}% out of range (2.5–11.0). Say fat again for ${farmer.name}.`,
+          normalizedText,
+        };
+      }
+      const { ratePerLiter, payoutInr } = computePayout(pendingPour.liters, fat);
+      return {
+        kind: 'updated',
+        targetEntryId: pendingPour.id,
+        farmer,
+        liters: pendingPour.liters,
+        fat,
+        ratePerLiter,
+        payoutInr,
+        spokenReply: `${farmer.name}, ${pendingPour.liters} liters, ${formatInrForSpeech(payoutInr)}`,
+        normalizedText,
+      };
+    }
+  }
 
   if (liters === undefined || liters < MIN_VALID_LITERS || liters > MAX_VALID_LITERS) {
     return {
@@ -356,6 +522,20 @@ function evaluateNewEntry(normalizedText: string, context: ParserContext): Parse
   }
 
   if (fat === undefined) {
+    if (context.allowVolumeOnly) {
+      return {
+        kind: 'logged',
+        entryKind: 'milk_pending_fat',
+        farmer,
+        newFarmerAdded,
+        liters,
+        fat: null,
+        ratePerLiter: 0,
+        payoutInr: 0,
+        spokenReply: `${farmer.name}, ${liters} liters noted, fat pending`,
+        normalizedText,
+      };
+    }
     return {
       kind: 'reprompt',
       pending: {
@@ -393,7 +573,9 @@ function evaluateNewEntry(normalizedText: string, context: ParserContext): Parse
   const { ratePerLiter, payoutInr } = computePayout(liters, fat);
   return {
     kind: 'logged',
+    entryKind: 'milk',
     farmer,
+    newFarmerAdded,
     liters,
     fat,
     ratePerLiter,
@@ -429,9 +611,11 @@ export function parseUtterance(rawText: string, context: ParserContext): ParseOu
   if (matchesAny(normalizedText, CLOSE_SHIFT_PATTERNS)) {
     const totalLiters = Math.round(context.entries.reduce((sum, e) => sum + e.liters, 0) * 100) / 100;
     const totalCash = Math.round(context.entries.reduce((sum, e) => sum + e.payoutInr, 0) * 100) / 100;
+    const totalBalance = Math.round(context.entries.reduce((sum, e) => sum + (e.balanceInr ?? 0), 0) * 100) / 100;
+    const balancePart = totalBalance > 0 ? `, balance notes ${formatInrForSpeech(totalBalance)}` : '';
     return {
       kind: 'close_shift',
-      spokenReply: `Shift closed. ${context.entries.length} entries, ${totalLiters} liters, total payable ${formatInrForSpeech(totalCash)}`,
+      spokenReply: `Shift closed. ${context.entries.length} entries, ${totalLiters} liters, total payable ${formatInrForSpeech(totalCash)}${balancePart}`,
       normalizedText,
     };
   }
@@ -463,4 +647,81 @@ export function parseUtterance(rawText: string, context: ParserContext): ParseOu
   }
 
   return evaluateNewEntry(normalizedText, context);
+}
+
+/**
+ * Splits multi-clause spoken notes (e.g. "Venkatesh 15 liters and Suresh 200 balance")
+ * and evaluates each clause sequentially against updated state.
+ */
+export function parseUtterances(rawText: string, context: ParserContext): ParseOutcome[] {
+  const trimmed = rawText.trim();
+  if (!trimmed) return [parseUtterance(rawText, context)];
+
+  const clauses = trimmed
+    .split(/\s*(?:,|\s)\s*(?:and|మరియు|और)\s+/i)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  if (clauses.length <= 1) {
+    return [parseUtterance(trimmed, context)];
+  }
+
+  const outcomes: ParseOutcome[] = [];
+  let workingEntries = [...context.entries];
+  let workingRoster = [...context.roster];
+  let workingPending = context.pendingEntry;
+
+  for (const clause of clauses) {
+    const outcome = parseUtterance(clause, {
+      ...context,
+      entries: workingEntries,
+      roster: workingRoster,
+      pendingEntry: workingPending,
+    });
+    outcomes.push(outcome);
+
+    if (outcome.kind === 'logged') {
+      if (outcome.newFarmerAdded && !workingRoster.some((f) => f.id === outcome.farmer.id)) {
+        workingRoster = [...workingRoster, outcome.farmer];
+      }
+      const synthetic: LedgerEntry = {
+        id: `TMP-${outcomes.length}`,
+        timestamp: '00:00:00',
+        entryKind: outcome.entryKind,
+        farmerId: outcome.farmer.id,
+        farmerName: outcome.farmer.name,
+        liters: outcome.liters,
+        fat: outcome.fat,
+        ratePerLiter: outcome.ratePerLiter,
+        payoutInr: outcome.payoutInr,
+        balanceInr: outcome.balanceInr,
+        noteLabel: outcome.noteLabel,
+        rawTranscript: clause,
+      };
+      workingEntries = [synthetic, ...workingEntries];
+      workingPending = null;
+    } else if (outcome.kind === 'updated') {
+      workingEntries = workingEntries.map((e) =>
+        e.id === outcome.targetEntryId
+          ? {
+              ...e,
+              entryKind: outcome.fat === null ? 'milk_pending_fat' : 'milk',
+              liters: outcome.liters,
+              fat: outcome.fat,
+              ratePerLiter: outcome.ratePerLiter,
+              payoutInr: outcome.payoutInr,
+              balanceInr: outcome.farmer && e.entryKind === 'balance' ? outcome.payoutInr : e.balanceInr,
+            }
+          : e,
+      );
+      workingPending = null;
+    } else if (outcome.kind === 'cancelled') {
+      workingEntries = workingEntries.filter((e) => e.id !== outcome.targetEntryId);
+      workingPending = null;
+    } else if (outcome.kind === 'reprompt') {
+      workingPending = outcome.pending;
+    }
+  }
+
+  return outcomes;
 }

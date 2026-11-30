@@ -20,12 +20,14 @@ export function buildShiftCsv(entries: LedgerEntry[], shiftLabel: string): strin
   const header = [
     'Shift',
     'Timestamp',
+    'Entry Type',
     'Farmer ID',
     'Farmer Name',
     'Liters',
     'Fat (%)',
     'Rate (INR/L)',
     'Payout (INR)',
+    'Balance/Note (INR)',
     'Edited',
     'Raw Transcript',
   ];
@@ -35,12 +37,18 @@ export function buildShiftCsv(entries: LedgerEntry[], shiftLabel: string): strin
     .map((e) => [
       shiftLabel,
       e.timestamp,
+      e.entryKind === 'balance'
+        ? e.noteLabel || 'Balance'
+        : e.entryKind === 'milk_pending_fat'
+          ? 'Milk (Fat Pending)'
+          : 'Milk',
       e.farmerId,
       e.farmerName,
       e.liters.toFixed(2),
-      e.fat.toFixed(1),
+      e.fat === null ? 'Pending' : e.fat.toFixed(1),
       e.ratePerLiter.toFixed(2),
       e.payoutInr.toFixed(2),
+      (e.balanceInr ?? 0).toFixed(2),
       e.edited ? 'Yes' : 'No',
       e.rawTranscript,
     ]);

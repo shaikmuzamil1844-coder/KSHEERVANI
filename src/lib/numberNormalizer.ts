@@ -232,10 +232,13 @@ const DECIMAL_MARKERS = new Set([
   'dashamlav',
 ]);
 
-// Normalize native script and singular/variant dairy keywords to canonical English markers
+// Normalize native script and singular/variant dairy & balance keywords to canonical English markers
 const UNIT_ALIASES: Array<[RegExp, string]> = [
   [/లీటర్లు|లీటరు|లీటర్|(?<=^|[\s\d])లీ(?=$|[\s.,])|लीटर|लीटर्स|\b(?:ltrs?|litres?|liters?)\b/gi, 'liters'],
   [/ఫ్యాట్|ఫాట్|फैट|फेट/gi, 'fat'],
+  [/బ్యాలెన్స్|బాకీ|బకాయి|बैलेंस|बाकी|उधार|\bbalance\b|\bdue\b/gi, 'balance'],
+  [/అడ్వాన్స్|अडवांस|एडवांस|\badvance\b/gi, 'advance'],
+  [/చెల్లించారు|जमा|\bpaid\b/gi, 'paid'],
 ];
 
 // Common Web Speech API homophones for "liters" and "fat" when adjacent to numbers
@@ -280,16 +283,24 @@ function trySingleNumberToken(token: string): number | null {
 export function normalizeTranscript(raw: string): string {
   let text = replaceNativeDigits(raw.trim());
 
-  // Strip spoken/formatted currency echoes (e.g. "₹1,002", "₹644", "644 rupees") so they are never read as fat/liters
-  text = text
-    .replace(/₹\s*[\d,]+(?:\.\d+)?/g, ' ')
-    .replace(/\b[\d,]+(?:\.\d+)?\s*(?:rupees|rs\.?|inr)\b/gi, ' ')
-    // Rejoin spaced decimal points like "6. 2" or "6 . 2" produced by some speech recognizers
-    .replace(/(\d+)\s*\.\s*(\d+)/g, '$1.$2');
-
   for (const [pattern, replacement] of UNIT_ALIASES) {
     text = text.replace(pattern, ` ${replacement} `);
   }
+
+  // If this is a balance/advance/paid note, keep currency numbers (e.g. "200 rupees balance");
+  // otherwise strip formatted currency echoes (e.g. "₹644", "644 rupees") so they aren't misread as fat.
+  if (/\b(?:balance|advance|paid)\b/i.test(text)) {
+    text = text
+      .replace(/₹\s*([\d,]+(?:\.\d+)?)/g, '$1')
+      .replace(/\b([\d,]+(?:\.\d+)?)\s*(?:rupees|rs\.?|inr)\b/gi, '$1');
+  } else {
+    text = text
+      .replace(/₹\s*[\d,]+(?:\.\d+)?/g, ' ')
+      .replace(/\b[\d,]+(?:\.\d+)?\s*(?:rupees|rs\.?|inr)\b/gi, ' ');
+  }
+
+  // Rejoin spaced decimal points like "6. 2" or "6 . 2" produced by some speech recognizers
+  text = text.replace(/(\d+)\s*\.\s*(\d+)/g, '$1.$2');
 
   for (const [pattern, replacement] of CONTEXTUAL_ASR_HOMOPHONES) {
     text = text.replace(pattern, replacement);
