@@ -707,7 +707,7 @@ export function parseUtterances(rawText: string, context: ParserContext): ParseO
   if (!trimmed) return [parseUtterance(rawText, context)];
 
   const clauses = trimmed
-    .split(/\s*(?:,|\s)\s*(?:and|మరియు|और)\s+/i)
+    .split(/\s*(?:,|\s)\s*(?:and|మరియు|అండ్|और)\s+/i)
     .map((c) => c.trim())
     .filter(Boolean);
 

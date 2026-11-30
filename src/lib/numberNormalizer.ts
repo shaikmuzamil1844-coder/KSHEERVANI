@@ -236,7 +236,7 @@ const DECIMAL_MARKERS = new Set([
 const UNIT_ALIASES: Array<[RegExp, string]> = [
   [/లీటర్లు|లీటరు|లీటర్|(?<=^|[\s\d])లీ(?=$|[\s.,])|लीटर|लीटर्स|\b(?:ltrs?|litres?|liters?)\b/gi, 'liters'],
   [/ఫ్యాట్|ఫాట్|फैट|फेट/gi, 'fat'],
-  [/బ్యాలెన్స్|బాకీ|బకాయి|बैलेंस|बाकी|उधार|\bbalance\b|\bdue\b/gi, 'balance'],
+  [/బ్యాలెన్స్|బాలెన్స్|బాలన్స్|బాకీ|బకాయి|बैलेंस|बाकी|उधार|\bbalance\b|\bdue\b/gi, 'balance'],
   [/అడ్వాన్స్|अडवांस|एडवांस|\badvance\b/gi, 'advance'],
   [/చెల్లించారు|जमा|\bpaid\b/gi, 'paid'],
 ];

@@ -57,6 +57,13 @@ const NON_NAME_PLACEHOLDERS = new Set([
   'there',
   'please',
   'aside',
+  'point',
+  'points',
+  'పాయింట్',
+  'పాయింట్లు',
+  'ల',
+  'అండ్',
+  'నోట్',
 ]);
 
 function toDisplayCase(name: string): string {
