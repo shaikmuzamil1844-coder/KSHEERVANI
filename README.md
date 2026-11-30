@@ -18,6 +18,8 @@ docker compose up --build
 
 Open `http://localhost:3000` in Chrome or Edge. No `.env` file or API keys are needed; the container starts on port 3000 with empty/unset cloud keys. On the first screen you should see the `KsheerVani` header, the Shift Recognition Language dropdown (default `Telugu (te-IN)`), the ASR Engine selector, the `Start Shift` button, the Utterance Simulator, and the empty Shift Collection Ledger.
 
+Reviewer note: If you open the live Render link (`https://ksheervani.onrender.com`), Render's free tier may take 30–50 seconds to wake up on the first request. If you are reviewing without a microphone, click `Start Shift` and use the Utterance Simulator preset buttons (`1`–`8`) or text box to test every flow directly.
+
 ## 60-second walkthrough
 
 Switch Shift Recognition Language to `English India (en-IN)` and click `Start Shift` (or use the Utterance Simulator input if you do not have a mic attached).
