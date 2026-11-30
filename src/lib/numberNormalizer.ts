@@ -234,7 +234,7 @@ const DECIMAL_MARKERS = new Set([
 
 // Normalize native script and singular/variant dairy keywords to canonical English markers
 const UNIT_ALIASES: Array<[RegExp, string]> = [
-  [/లీటర్లు|లీటరు|లీటర్|లీ|लीटर|लीटर्स|\b(?:ltrs?|litres?|liters?)\b/gi, 'liters'],
+  [/లీటర్లు|లీటరు|లీటర్|(?<=^|[\s\d])లీ(?=$|[\s.,])|लीटर|लीटर्स|\b(?:ltrs?|litres?|liters?)\b/gi, 'liters'],
   [/ఫ్యాట్|ఫాట్|फैट|फेट/gi, 'fat'],
 ];
 
@@ -280,10 +280,12 @@ function trySingleNumberToken(token: string): number | null {
 export function normalizeTranscript(raw: string): string {
   let text = replaceNativeDigits(raw.trim());
 
-  // Strip spoken/formatted currency echoes (e.g. "₹644", "644 rupees") so they are never read as fat/liters
+  // Strip spoken/formatted currency echoes (e.g. "₹1,002", "₹644", "644 rupees") so they are never read as fat/liters
   text = text
-    .replace(/₹\s*\d+(?:\.\d+)?/g, ' ')
-    .replace(/\b\d+(?:\.\d+)?\s*(?:rupees|rs\.?|inr)\b/gi, ' ');
+    .replace(/₹\s*[\d,]+(?:\.\d+)?/g, ' ')
+    .replace(/\b[\d,]+(?:\.\d+)?\s*(?:rupees|rs\.?|inr)\b/gi, ' ')
+    // Rejoin spaced decimal points like "6. 2" or "6 . 2" produced by some speech recognizers
+    .replace(/(\d+)\s*\.\s*(\d+)/g, '$1.$2');
 
   for (const [pattern, replacement] of UNIT_ALIASES) {
     text = text.replace(pattern, ` ${replacement} `);

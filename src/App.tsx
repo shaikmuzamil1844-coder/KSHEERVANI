@@ -237,14 +237,23 @@ export default function App() {
       }
       recognitionRef.current = null;
     }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // ignore stop errors
+      }
+      setCloudRecording(false);
+    }
   }, []);
 
   const handleUtterance = useCallback(
-    (rawText: string, confidence: number | null = null) => {
+    (rawText: string, confidence: number | null = null, rosterOverride?: Farmer[]) => {
       const cur = stateRef.current;
       if (!rawText.trim()) return;
+      const activeRoster = rosterOverride ?? cur.roster;
       const normalized = normalizeTranscript(rawText);
-      const matchPreview = matchFarmerFromRoster(normalized, cur.roster);
+      const matchPreview = matchFarmerFromRoster(normalized, activeRoster);
       const farmerMatchLabel =
         matchPreview.status === 'matched'
           ? `${matchPreview.farmer.name} (${Math.round(matchPreview.score * 100)}%)`
@@ -256,7 +265,7 @@ export default function App() {
         const previewOutcome = parseUtterance(rawText, {
           shiftOpen: true,
           language: cur.language,
-          roster: cur.roster,
+          roster: activeRoster,
           entries: cur.entries,
           pendingEntry: cur.pendingEntry,
         });
@@ -279,7 +288,7 @@ export default function App() {
       const outcome: ParseOutcome = parseUtterance(rawText, {
         shiftOpen: cur.shiftOpen,
         language: cur.language,
-        roster: cur.roster,
+        roster: activeRoster,
         entries: cur.entries,
         pendingEntry: cur.pendingEntry,
       });
@@ -527,7 +536,7 @@ export default function App() {
   const handleManualEntrySubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!shiftOpen) return;
-    const farmer = roster.find((f) => f.id === manualFarmerId);
+    const farmer = roster.find((f) => f.id === manualFarmerId) ?? roster[0];
     const liters = Number(manualLiters);
     const fat = Number(manualFat);
     if (!farmer) return;
@@ -577,6 +586,11 @@ export default function App() {
   const handleDeleteEntry = (entryId: string) => {
     if (!shiftOpen) return;
     setEntries((prev) => prev.filter((item) => item.id !== entryId));
+    setStatusCard({
+      tone: 'slate',
+      title: 'Entry Removed',
+      subtitle: 'Row deleted from current shift ledger.',
+    });
     playEditChime();
   };
 
@@ -601,29 +615,33 @@ export default function App() {
       };
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(mediaChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
-        const arrayBuf = await blob.arrayBuffer();
-        const bytes = new Uint8Array(arrayBuf);
-        let binary = '';
-        for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
-        const audioBase64 = btoa(binary);
-        const resp = await fetch('/api/asr/transcribe', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            provider: asrProvider,
-            language: stateRef.current.language,
-            audioBase64,
-            mimeType: blob.type || 'audio/webm',
-          }),
-        });
-        const data = (await resp.json()) as { transcript?: string; error?: string };
-        if (!resp.ok) {
-          setMicError(data.error || 'Cloud ASR failed');
-          return;
-        }
-        if (data.transcript?.trim()) {
-          handleUtterance(data.transcript);
+        try {
+          const blob = new Blob(mediaChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+          const arrayBuf = await blob.arrayBuffer();
+          const bytes = new Uint8Array(arrayBuf);
+          let binary = '';
+          for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+          const audioBase64 = btoa(binary);
+          const resp = await fetch('/api/asr/transcribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              provider: asrProvider,
+              language: stateRef.current.language,
+              audioBase64,
+              mimeType: blob.type || 'audio/webm',
+            }),
+          });
+          const data = (await resp.json()) as { transcript?: string; error?: string };
+          if (!resp.ok) {
+            setMicError(data.error || 'Cloud ASR failed');
+            return;
+          }
+          if (data.transcript?.trim()) {
+            handleUtterance(data.transcript);
+          }
+        } catch (err) {
+          setMicError(err instanceof Error ? err.message : 'Cloud ASR request failed');
         }
       };
       mediaRecorderRef.current = recorder;
@@ -733,7 +751,10 @@ export default function App() {
             <div className="mt-1.5 flex items-center gap-2">
               <select
                 value={asrProvider}
-                onChange={(e) => setAsrProvider(e.target.value as 'browser' | 'sarvam' | 'openai')}
+                onChange={(e) => {
+                  stopRecognition();
+                  setAsrProvider(e.target.value as 'browser' | 'sarvam' | 'openai');
+                }}
                 className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
               >
                 <option value="browser">Browser Web Speech (Online, Zero Key)</option>
@@ -1199,18 +1220,24 @@ export default function App() {
                           e.preventDefault();
                           const name = quickFarmerInput.trim().slice(0, 60);
                           if (!name) return;
-                          const nextId = `F${String(roster.length + 1).padStart(2, '0')}`;
-                          const newFarmer: Farmer = {
-                            id: nextId,
-                            name,
-                            teluguName: name,
-                            hindiName: name,
-                            village: 'Custom Added',
-                            aliases: [name.toLowerCase()],
-                          };
-                          setRoster((prev) => [...prev, newFarmer]);
+                          const existing = roster.find((f) => f.name.toLowerCase() === name.toLowerCase());
+                          let nextRoster = roster;
+                          if (!existing) {
+                            const nextId = `F${String(roster.length + 1).padStart(2, '0')}`;
+                            const newFarmer: Farmer = {
+                              id: nextId,
+                              name,
+                              teluguName: name,
+                              hindiName: name,
+                              village: 'Custom Added',
+                              aliases: [name.toLowerCase()],
+                            };
+                            nextRoster = [...roster, newFarmer];
+                            setRoster(nextRoster);
+                            stateRef.current.roster = nextRoster;
+                          }
                           setQuickFarmerInput('');
-                          handleUtterance(name);
+                          handleUtterance(name, null, nextRoster);
                         }}
                         className="flex flex-wrap items-center gap-1.5"
                       >

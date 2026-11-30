@@ -158,6 +158,21 @@ describe('parseUtterance core voice flows', () => {
     expect(res.kind).toBe('ignored_noise');
   });
 
+  it('handles identical numeric values for liters and fat (e.g. 6 liters 6)', () => {
+    const res = parseUtterance('Venkatesh 6 liters 6', makeContext());
+    expect(res.kind).toBe('logged');
+    if (res.kind === 'logged') {
+      expect(res.liters).toBe(6);
+      expect(res.fat).toBe(6);
+      expect(res.payoutInr).toBe(270);
+    }
+  });
+
+  it('rejoins spaced decimal points and avoids false Telugu లీ matches inside words', () => {
+    expect(normalizeTranscript('Subba Rao 10 liters 6. 2 fat')).toBe('Subba Rao 10 liters 6.2 fat');
+    expect(normalizeTranscript('మురళీ 10 లీ 6.0 ఫ్యాట్')).toBe('మురళీ 10 liters 6.0 fat');
+  });
+
   it('strips currency echoes like ₹644 and normalizes "lighters" / "fact" homophones', () => {
     const missingFat = parseUtterance('Subbarao 14. Lighters ₹644.', makeContext());
     expect(missingFat.kind).toBe('reprompt');

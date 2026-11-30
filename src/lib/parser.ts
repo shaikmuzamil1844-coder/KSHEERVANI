@@ -60,21 +60,35 @@ function extractQuantities(normalizedText: string): ExtractedQuantities {
     normalizedText.match(/(\d+(?:\.\d+)?)\s*fat\b/i) ??
     normalizedText.match(/\bfat\s*(\d+(?:\.\d+)?)/i);
 
-  const allNumbers = Array.from(normalizedText.matchAll(/\d+(?:\.\d+)?/g)).map((m) => Number(m[0]));
+  const numberMatches = Array.from(normalizedText.matchAll(/\d+(?:\.\d+)?/g)).map((m) => ({
+    value: Number(m[0]),
+    index: m.index ?? -1,
+  }));
+  const allNumbers = numberMatches.map((m) => m.value);
 
   let liters = litersMatch ? Number(litersMatch[1]) : undefined;
   let fat = fatMatch ? Number(fatMatch[1]) : undefined;
 
+  const findUnusedNumber = (excludeStart: number | undefined): number | undefined =>
+    numberMatches.find((m) => excludeStart === undefined || m.index < excludeStart || m.index >= excludeStart + 12)?.value;
+
   // Positional fallback if user spoke two numbers cleanly without repeating units:
-  // e.g. "Subba Rao 14 6.2" -> first is liters, second is fat
+  // e.g. "Subba Rao 14 6.2" or "Venkatesh 6 liters 6" (same numeric value twice!)
   if (liters === undefined && fat === undefined && allNumbers.length >= 2) {
     liters = allNumbers[0];
     fat = allNumbers[1];
   } else if (liters === undefined && fat !== undefined && allNumbers.length >= 2) {
-    const other = allNumbers.find((n) => n !== fat);
+    const fatIdx = fatMatch?.index;
+    const other = numberMatches.find(
+      (m) => fatIdx === undefined || m.index < fatIdx || m.index >= fatIdx + fatMatch![0].length,
+    )?.value;
     if (other !== undefined) liters = other;
   } else if (liters !== undefined && fat === undefined && allNumbers.length >= 2) {
-    const other = allNumbers.find((n) => n !== liters);
+    const litIdx = litersMatch?.index;
+    const other =
+      litIdx === undefined
+        ? findUnusedNumber(undefined)
+        : numberMatches.find((m) => m.index < litIdx || m.index >= litIdx + litersMatch![0].length)?.value;
     if (other !== undefined) fat = other;
   } else if (liters === undefined && fat === undefined && allNumbers.length === 1) {
     // Single number without unit keyword: infer liters if no fat keyword, handled by caller/pending state

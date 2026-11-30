@@ -10,17 +10,42 @@ const PORT = Number(process.env.PORT || 3000);
 const DIST_DIR = path.resolve(__dirname, '..', 'dist');
 
 const ALLOWED_LANGUAGES = new Set(['te-IN', 'en-IN', 'hi-IN']);
-const ALLOWED_AUDIO_MIMES = new Set([
-  'audio/webm',
-  'audio/ogg',
-  'audio/wav',
-  'audio/mp4',
-  'audio/mpeg',
-]);
+const ALLOWED_MIME_EXTENSIONS = {
+  'audio/webm': 'webm',
+  'audio/ogg': 'ogg',
+  'audio/wav': 'wav',
+  'audio/mp4': 'mp4',
+  'audio/mpeg': 'mp3',
+};
 const MAX_AUDIO_BYTES = 1_500_000; // 1.5 MB decoded clip cap
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 20;
 const ipHits = new Map();
+
+const ASR_PROVIDERS = {
+  sarvam: {
+    envKey: 'SARVAM_API_KEY',
+    endpoint: 'https://api.sarvam.ai/speech-to-text',
+    buildHeaders: (key) => ({ 'api-subscription-key': key }),
+    buildFormFields: (form, languageCode) => {
+      form.append('model', 'saaras:v2');
+      form.append('language_code', languageCode);
+    },
+    extractTranscript: (data) => data?.transcript || '',
+    label: 'Sarvam',
+  },
+  openai: {
+    envKey: 'OPENAI_API_KEY',
+    endpoint: 'https://api.openai.com/v1/audio/transcriptions',
+    buildHeaders: (key) => ({ Authorization: `Bearer ${key}` }),
+    buildFormFields: (form, languageCode) => {
+      form.append('model', 'whisper-1');
+      form.append('language', languageCode.split('-')[0] || 'en');
+    },
+    extractTranscript: (data) => data?.text || '',
+    label: 'OpenAI',
+  },
+};
 
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
@@ -114,82 +139,51 @@ app.post('/api/asr/transcribe', async (req, res) => {
   const audioBase64 = typeof req.body?.audioBase64 === 'string' ? req.body.audioBase64.trim() : '';
   const rawMime = String(req.body?.mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
 
-  if (provider !== 'sarvam' && provider !== 'openai') {
+  const providerCfg = ASR_PROVIDERS[provider];
+  if (!providerCfg) {
     return res.status(400).json({ error: `Unsupported provider: ${provider}` });
   }
   if (!ALLOWED_LANGUAGES.has(languageCode)) {
     return res.status(400).json({ error: 'Unsupported language code' });
   }
-  if (!ALLOWED_AUDIO_MIMES.has(rawMime)) {
+  const fileExt = ALLOWED_MIME_EXTENSIONS[rawMime];
+  if (!fileExt) {
     return res.status(400).json({ error: 'Unsupported audio MIME type' });
   }
 
-  if (provider === 'sarvam') {
-    const key = isConfiguredKey(process.env.SARVAM_API_KEY) ? process.env.SARVAM_API_KEY.trim() : '';
-    if (!key) {
-      return res.status(503).json({ error: 'key not set', provider: 'sarvam' });
-    }
-    if (!audioBase64) {
-      return res.status(400).json({ error: 'audioBase64 is required' });
-    }
-    const buffer = Buffer.from(audioBase64, 'base64');
-    if (buffer.length === 0 || buffer.length > MAX_AUDIO_BYTES) {
-      return res.status(413).json({ error: 'Audio clip exceeds 1.5 MB limit or is empty' });
-    }
-    try {
-      const form = new FormData();
-      form.append('file', new Blob([buffer], { type: rawMime }), 'clip.webm');
-      form.append('model', 'saaras:v2');
-      form.append('language_code', languageCode);
-
-      const response = await fetch('https://api.sarvam.ai/speech-to-text', {
-        method: 'POST',
-        headers: { 'api-subscription-key': key },
-        body: form,
-        signal: AbortSignal.timeout(20_000),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        return res.status(response.status).json({ error: data?.error || 'Sarvam request failed' });
-      }
-      return res.json({ transcript: data.transcript || '', provider: 'sarvam' });
-    } catch (err) {
-      console.error('Sarvam proxy error:', err);
-      return res.status(502).json({ error: 'Upstream Sarvam ASR request failed' });
-    }
-  }
-
-  const key = isConfiguredKey(process.env.OPENAI_API_KEY) ? process.env.OPENAI_API_KEY.trim() : '';
+  const rawKey = process.env[providerCfg.envKey];
+  const key = isConfiguredKey(rawKey) ? rawKey.trim() : '';
   if (!key) {
-    return res.status(503).json({ error: 'key not set', provider: 'openai' });
+    return res.status(503).json({ error: 'key not set', provider });
   }
   if (!audioBase64) {
     return res.status(400).json({ error: 'audioBase64 is required' });
   }
+
   const buffer = Buffer.from(audioBase64, 'base64');
   if (buffer.length === 0 || buffer.length > MAX_AUDIO_BYTES) {
     return res.status(413).json({ error: 'Audio clip exceeds 1.5 MB limit or is empty' });
   }
+
   try {
     const form = new FormData();
-    form.append('file', new Blob([buffer], { type: rawMime }), 'clip.webm');
-    form.append('model', 'whisper-1');
-    form.append('language', languageCode.split('-')[0] || 'en');
+    form.append('file', new Blob([buffer], { type: rawMime }), `clip.${fileExt}`);
+    providerCfg.buildFormFields(form, languageCode);
 
-    const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+    const response = await fetch(providerCfg.endpoint, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${key}` },
+      headers: providerCfg.buildHeaders(key),
       body: form,
       signal: AbortSignal.timeout(20_000),
     });
     const data = await response.json();
     if (!response.ok) {
-      return res.status(response.status).json({ error: data?.error?.message || 'OpenAI request failed' });
+      return res.status(response.status).json({ error: data?.error?.message || data?.error || `${providerCfg.label} request failed` });
     }
-    return res.json({ transcript: data.text || '', provider: 'openai' });
+    return res.json({ transcript: providerCfg.extractTranscript(data), provider });
   } catch (err) {
-    console.error('OpenAI proxy error:', err);
-    return res.status(502).json({ error: 'Upstream OpenAI ASR request failed' });
+    console.error(`${providerCfg.label} proxy error:`, err);
+    return res.status(502).json({ error: `Upstream ${providerCfg.label} ASR request failed` });
   }
 });
 
@@ -199,6 +193,15 @@ app.get('/{*splat}', (_req, res) => {
   res.sendFile(path.join(DIST_DIR, 'index.html'));
 });
 
-app.listen(PORT, '0.0.0.0', () => {
+const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`KsheerVani listening on http://0.0.0.0:${PORT}`);
 });
+
+function shutdown(signal) {
+  console.log(`Received ${signal}, shutting down gracefully...`);
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 5000).unref();
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
