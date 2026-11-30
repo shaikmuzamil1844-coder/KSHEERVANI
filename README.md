@@ -78,7 +78,7 @@ npm run build
 ## Team
 
 - Team name: Code flow
-- Members: Ishrath Banu, TODO: confirm second teammate name
+- Members: Ishrath Banu, Shaik Muzamil
 
 ## Security notes
 
