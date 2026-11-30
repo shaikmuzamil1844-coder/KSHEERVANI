@@ -203,8 +203,9 @@ export default function App() {
   const stateRef = useRef({ shiftOpen, language, entries, pendingEntry, ttsEnabled, activeTab, roster, shiftStartedAt });
   stateRef.current = { shiftOpen, language, entries, pendingEntry, ttsEnabled, activeTab, roster, shiftStartedAt };
 
-  const speakWithEchoGuard = useCallback((reply: string, enabled: boolean) => {
+  const speakWithEchoGuard = useCallback((reply: string, enabled: boolean, lang?: ShiftLanguage) => {
     if (!enabled) return;
+    const replyLang = lang ?? stateRef.current.language;
     isPausedForTtsRef.current = true;
     ttsEchoGuardUntilRef.current = Date.now() + 5000;
     if (recognitionRef.current && shouldKeepListeningRef.current) {
@@ -214,7 +215,7 @@ export default function App() {
         // ignore stop errors
       }
     }
-    speakReply(reply, 'en-IN', enabled, (speaking) => {
+    speakReply(reply, replyLang, enabled, (speaking) => {
       if (speaking) {
         isPausedForTtsRef.current = true;
         ttsEchoGuardUntilRef.current = Date.now() + 5000;
@@ -543,7 +544,13 @@ export default function App() {
       else if (playedChime === 'lock') playShiftLockChime();
 
       if (spokenParts.length > 0) {
-        speakWithEchoGuard(spokenParts.join('. '), cur.ttsEnabled);
+        const replyText = spokenParts.join('. ');
+        const ttsLang: ShiftLanguage = /[\u0C00-\u0C7F]/.test(replyText)
+          ? 'te-IN'
+          : /[\u0900-\u097F]/.test(replyText)
+            ? 'hi-IN'
+            : cur.language;
+        speakWithEchoGuard(replyText, cur.ttsEnabled, ttsLang);
       }
     },
     [speakWithEchoGuard, stopRecognition],

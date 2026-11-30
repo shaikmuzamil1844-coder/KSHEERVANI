@@ -55,18 +55,79 @@ const TTS_ECHO_PATTERNS = [
   /\bshift\s+closed\b/i,
   /\bcancelled\s+last\s+entry\b/i,
   /\bwhich\s+farmer\b/i,
+  /ఫ్యాట్\s*పెండింగ్|బ్యాలెన్స్\s*నమోదు|షిఫ్ట్\s*ముగిసింది|మళ్ళీ\s*ఫ్యాట్\s*చెప్పండి|రద్దు\s*చేయబడింది/i,
+  /फैट\s*बाकी|बैलेंस\s*दर्ज|शिफ्ट\s*बंद\s*हुई|फिर\s*से\s*फैट\s*बोलें|रद्द\s*की\s*गई/i,
 ];
 
 function matchesAny(text: string, patterns: RegExp[]): boolean {
   return patterns.some((p) => p.test(text));
 }
 
-function formatInrForSpeech(amount: number): string {
-  return Number.isInteger(amount) ? `${amount} rupees` : `${amount.toFixed(2)} rupees`;
+function resolveReplyLanguage(rawText: string, shiftLang: ParserContext['language']): ParserContext['language'] {
+  if (/[\u0C00-\u0C7F]/.test(rawText)) return 'te-IN';
+  if (/[\u0900-\u097F]/.test(rawText)) return 'hi-IN';
+  return shiftLang;
 }
 
-function formatEntrySpeech(farmerName: string, liters: number, payoutInr: number): string {
-  return `${farmerName}, ${liters} liters, ${formatInrForSpeech(payoutInr)}`;
+function localizedFarmerName(farmer: Farmer, lang: ParserContext['language']): string {
+  if (lang === 'te-IN') return farmer.teluguName || farmer.name;
+  if (lang === 'hi-IN') return farmer.hindiName || farmer.name;
+  return farmer.name;
+}
+
+function formatInrForSpeech(amount: number, lang: ParserContext['language'] = 'en-IN'): string {
+  const numStr = Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
+  if (lang === 'te-IN') return `${numStr} రూపాయలు`;
+  if (lang === 'hi-IN') return `${numStr} रुपये`;
+  return `${numStr} rupees`;
+}
+
+function formatEntrySpeech(farmer: Farmer, liters: number, payoutInr: number, lang: ParserContext['language']): string {
+  const name = localizedFarmerName(farmer, lang);
+  if (lang === 'te-IN') return `${name}, ${liters} లీటర్లు, ${formatInrForSpeech(payoutInr, lang)}`;
+  if (lang === 'hi-IN') return `${name}, ${liters} लीटर, ${formatInrForSpeech(payoutInr, lang)}`;
+  return `${name}, ${liters} liters, ${formatInrForSpeech(payoutInr, lang)}`;
+}
+
+function formatSayFatAgain(farmer: Farmer, lang: ParserContext['language']): string {
+  const name = localizedFarmerName(farmer, lang);
+  if (lang === 'te-IN') return `${name} కోసం మళ్ళీ ఫ్యాట్ చెప్పండి`;
+  if (lang === 'hi-IN') return `${name} के लिए फिर से फैट बोलें`;
+  return `Say fat again for ${name}`;
+}
+
+function formatPendingFatSpeech(farmer: Farmer, liters: number, lang: ParserContext['language']): string {
+  const name = localizedFarmerName(farmer, lang);
+  if (lang === 'te-IN') return `${name}, ${liters} లీటర్లు నమోదు, ఫ్యాట్ పెండింగ్`;
+  if (lang === 'hi-IN') return `${name}, ${liters} लीटर दर्ज, फैट बाकी`;
+  return `${name}, ${liters} liters noted, fat pending`;
+}
+
+function formatBalanceSpeech(farmer: Farmer, amount: number, noteLabel: string, lang: ParserContext['language']): string {
+  const name = localizedFarmerName(farmer, lang);
+  const inr = formatInrForSpeech(amount, lang);
+  if (lang === 'te-IN') {
+    const teLabel = noteLabel === 'Advance' ? 'అడ్వాన్స్' : noteLabel === 'Paid' ? 'చెల్లింపు' : 'బ్యాలెన్స్';
+    return `${name}, ${inr} ${teLabel} నమోదు`;
+  }
+  if (lang === 'hi-IN') {
+    const hiLabel = noteLabel === 'Advance' ? 'अडवांस' : noteLabel === 'Paid' ? 'जमा' : 'बैलेंस';
+    return `${name}, ${inr} ${hiLabel} दर्ज`;
+  }
+  return `${name}, ${inr} ${noteLabel.toLowerCase()} noted`;
+}
+
+function formatWhichFarmerSpeech(candidates: Farmer[], lang: ParserContext['language']): string {
+  const names = candidates.map((c) => localizedFarmerName(c, lang));
+  if (lang === 'te-IN') return `ఏ రైతు? ${names.join(' లేదా ')}`;
+  if (lang === 'hi-IN') return `कौन से किसान? ${names.join(' या ')}`;
+  return `Which farmer? ${names.join(' or ')}`;
+}
+
+function formatSayFarmerSpeech(lang: ParserContext['language']): string {
+  if (lang === 'te-IN') return 'రైతు పేరు చెప్పండి';
+  if (lang === 'hi-IN') return 'किसान का नाम बोलें';
+  return 'Say farmer name';
 }
 
 interface ExtractedQuantities {
@@ -176,6 +237,14 @@ function resolveEditLast(normalizedText: string, context: ParserContext): ParseO
       };
     }
     const farmer = context.roster.find((f) => f.id === lastEntry.farmerId) ?? createAutoFarmer(lastEntry.farmerName, context.roster);
+    const lName = localizedFarmerName(farmer, context.language);
+    const label = lastEntry.noteLabel || 'balance';
+    const updatedBalReply =
+      context.language === 'te-IN'
+        ? `${lName} బ్యాలెన్స్ ${formatInrForSpeech(nextAmount, context.language)} కు మార్చబడింది`
+        : context.language === 'hi-IN'
+          ? `${lName} बैलेंस ${formatInrForSpeech(nextAmount, context.language)} अपडेट किया गया`
+          : `Updated ${lastEntry.farmerName} ${label} to ${formatInrForSpeech(nextAmount, context.language)}`;
     return {
       kind: 'updated',
       targetEntryId: lastEntry.id,
@@ -184,7 +253,7 @@ function resolveEditLast(normalizedText: string, context: ParserContext): ParseO
       fat: null,
       ratePerLiter: 0,
       payoutInr: nextAmount,
-      spokenReply: `Updated ${lastEntry.farmerName} ${lastEntry.noteLabel || 'balance'} to ${formatInrForSpeech(nextAmount)}`,
+      spokenReply: updatedBalReply,
       normalizedText,
     };
   }
@@ -210,7 +279,7 @@ function resolveEditLast(normalizedText: string, context: ParserContext): ParseO
   }
 
   if (nextFat !== null && !isFatInValidRange(nextFat)) {
-    const farmer = context.roster.find((f) => f.id === lastEntry.farmerId);
+    const farmer = context.roster.find((f) => f.id === lastEntry.farmerId) ?? createAutoFarmer(lastEntry.farmerName, context.roster);
     const suggestedFat = suggestDecimalFat(nextFat);
     return {
       kind: 'reprompt',
@@ -222,7 +291,7 @@ function resolveEditLast(normalizedText: string, context: ParserContext): ParseO
         suggestedFat,
         rawTranscript: normalizedText,
       },
-      spokenReply: `Say fat again for ${lastEntry.farmerName}`,
+      spokenReply: formatSayFatAgain(farmer, context.language),
       screenHint: suggestedFat
         ? `Fat ${nextFat}% is out of range (2.5–11.0). Did you mean ${suggestedFat}%?`
         : `Fat ${nextFat}% is out of range (2.5–11.0). Please say fat again.`,
@@ -248,6 +317,12 @@ function resolveEditLast(normalizedText: string, context: ParserContext): ParseO
   };
 
   if (nextFat === null) {
+    const pendingEditReply =
+      context.language === 'te-IN'
+        ? `మార్చబడింది: ${nextLiters} లీటర్లు, ఫ్యాట్ పెండింగ్`
+        : context.language === 'hi-IN'
+          ? `अपडेट किया गया: ${nextLiters} लीटर, फैट बाकी`
+          : `Updated to ${nextLiters} liters, fat pending`;
     return {
       kind: 'updated',
       targetEntryId: lastEntry.id,
@@ -256,12 +331,18 @@ function resolveEditLast(normalizedText: string, context: ParserContext): ParseO
       fat: null,
       ratePerLiter: 0,
       payoutInr: 0,
-      spokenReply: `Updated to ${nextLiters} liters, fat pending`,
+      spokenReply: pendingEditReply,
       normalizedText,
     };
   }
 
   const { ratePerLiter, payoutInr } = computePayout(nextLiters, nextFat);
+  const updatedReply =
+    context.language === 'te-IN'
+      ? `మార్చబడింది: ${nextLiters} లీటర్లు, ${formatInrForSpeech(payoutInr, context.language)}`
+      : context.language === 'hi-IN'
+        ? `अपडेट किया गया: ${nextLiters} लीटर, ${formatInrForSpeech(payoutInr, context.language)}`
+        : `Updated to ${nextLiters} liters, ${formatInrForSpeech(payoutInr, context.language)}`;
   return {
     kind: 'updated',
     targetEntryId: lastEntry.id,
@@ -270,7 +351,7 @@ function resolveEditLast(normalizedText: string, context: ParserContext): ParseO
     fat: nextFat,
     ratePerLiter,
     payoutInr,
-    spokenReply: `Updated to ${nextLiters} liters, ${formatInrForSpeech(payoutInr)}`,
+    spokenReply: updatedReply,
     normalizedText,
   };
 }
@@ -295,7 +376,7 @@ function resolvePendingUtterance(normalizedText: string, context: ParserContext)
       return {
         kind: 'reprompt',
         pending,
-        spokenReply: `Say fat again for ${pending.farmer.name}`,
+        spokenReply: formatSayFatAgain(pending.farmer, context.language),
         screenHint: `Waiting for valid fat reading (2.5–11.0) for ${pending.farmer.name} (${pending.liters} L).`,
         normalizedText,
       };
@@ -311,7 +392,7 @@ function resolvePendingUtterance(normalizedText: string, context: ParserContext)
           badFat: candidateFat,
           suggestedFat,
         },
-        spokenReply: `Say fat again for ${pending.farmer.name}`,
+        spokenReply: formatSayFatAgain(pending.farmer, context.language),
         screenHint: suggestedFat
           ? `Fat ${candidateFat}% is out of range (2.5–11.0). Did you mean ${suggestedFat}%?`
           : `Fat ${candidateFat}% is out of range (2.5–11.0). Say fat again.`,
@@ -328,7 +409,7 @@ function resolvePendingUtterance(normalizedText: string, context: ParserContext)
       fat: candidateFat,
       ratePerLiter,
       payoutInr,
-      spokenReply: formatEntrySpeech(pending.farmer.name, pending.liters, payoutInr),
+      spokenReply: formatEntrySpeech(pending.farmer, pending.liters, payoutInr, context.language),
       normalizedText,
     };
   }
@@ -355,7 +436,7 @@ function resolvePendingUtterance(normalizedText: string, context: ParserContext)
           fat: null,
           ratePerLiter: 0,
           payoutInr: 0,
-          spokenReply: `${farmerMatch.farmer.name}, ${pending.liters} liters noted, fat pending`,
+          spokenReply: formatPendingFatSpeech(farmerMatch.farmer, pending.liters, context.language),
           normalizedText,
         };
       }
@@ -367,7 +448,7 @@ function resolvePendingUtterance(normalizedText: string, context: ParserContext)
           liters: pending.liters,
           rawTranscript: normalizedText,
         },
-        spokenReply: `Say fat again for ${farmerMatch.farmer.name}`,
+        spokenReply: formatSayFatAgain(farmerMatch.farmer, context.language),
         screenHint: `Confirmed ${farmerMatch.farmer.name} (${pending.liters} L). Now say fat reading.`,
         normalizedText,
       };
@@ -381,7 +462,7 @@ function resolvePendingUtterance(normalizedText: string, context: ParserContext)
       fat: fatVal,
       ratePerLiter,
       payoutInr,
-      spokenReply: formatEntrySpeech(farmerMatch.farmer.name, pending.liters, payoutInr),
+      spokenReply: formatEntrySpeech(farmerMatch.farmer, pending.liters, payoutInr, context.language),
       normalizedText,
     };
   }
@@ -406,7 +487,7 @@ function evaluateBalanceNote(normalizedText: string, context: ParserContext): Pa
         candidateFarmers: farmerRes.candidates,
         rawTranscript: normalizedText,
       },
-      spokenReply: `Which farmer? ${names}`,
+      spokenReply: formatWhichFarmerSpeech(farmerRes.candidates, context.language),
       screenHint: `Name unclear between ${names}. Say full name to confirm.`,
       normalizedText,
     };
@@ -431,7 +512,7 @@ function evaluateBalanceNote(normalizedText: string, context: ParserContext): Pa
     payoutInr: 0,
     balanceInr: amount,
     noteLabel,
-    spokenReply: `${farmerRes.farmer.name}, ${formatInrForSpeech(amount)} ${noteLabel.toLowerCase()} noted`,
+    spokenReply: formatBalanceSpeech(farmerRes.farmer, amount, noteLabel, context.language),
     normalizedText,
   };
 }
@@ -464,7 +545,7 @@ function evaluateNewEntry(normalizedText: string, context: ParserContext): Parse
         badFat: fat,
         rawTranscript: normalizedText,
       },
-      spokenReply: `Which farmer? ${names}`,
+      spokenReply: formatWhichFarmerSpeech(farmerRes.candidates, context.language),
       screenHint: `Name unclear between ${names}. Say full name to confirm.`,
       normalizedText,
     };
@@ -486,7 +567,7 @@ function evaluateNewEntry(normalizedText: string, context: ParserContext): Parse
         badFat: fat,
         rawTranscript: normalizedText,
       },
-      spokenReply: 'Say farmer name',
+      spokenReply: formatSayFarmerSpeech(context.language),
       screenHint: `Heard ${liters} liters${fat !== undefined ? `, ${fat} fat` : ''}, but farmer name was not in roster.`,
       normalizedText,
     };
@@ -512,7 +593,7 @@ function evaluateNewEntry(normalizedText: string, context: ParserContext): Parse
             suggestedFat,
             rawTranscript: normalizedText,
           },
-          spokenReply: `Say fat again for ${farmer.name}`,
+          spokenReply: formatSayFatAgain(farmer, context.language),
           screenHint: suggestedFat
             ? `Fat ${fat}% out of range (2.5–11.0). Did you mean ${suggestedFat}%?`
             : `Fat ${fat}% out of range (2.5–11.0). Say fat again for ${farmer.name}.`,
@@ -528,7 +609,7 @@ function evaluateNewEntry(normalizedText: string, context: ParserContext): Parse
         fat,
         ratePerLiter,
         payoutInr,
-        spokenReply: `${farmer.name}, ${pendingPour.liters} liters, ${formatInrForSpeech(payoutInr)}`,
+        spokenReply: formatEntrySpeech(farmer, pendingPour.liters, payoutInr, context.language),
         normalizedText,
       };
     }
@@ -553,7 +634,7 @@ function evaluateNewEntry(normalizedText: string, context: ParserContext): Parse
         fat: null,
         ratePerLiter: 0,
         payoutInr: 0,
-        spokenReply: `${farmer.name}, ${liters} liters noted, fat pending`,
+        spokenReply: formatPendingFatSpeech(farmer, liters, context.language),
         normalizedText,
       };
     }
@@ -565,7 +646,7 @@ function evaluateNewEntry(normalizedText: string, context: ParserContext): Parse
         liters,
         rawTranscript: normalizedText,
       },
-      spokenReply: `Say fat again for ${farmer.name}`,
+      spokenReply: formatSayFatAgain(farmer, context.language),
       screenHint: `Holding ${farmer.name}, ${liters} L — fat reading missing.`,
       normalizedText,
     };
@@ -583,7 +664,7 @@ function evaluateNewEntry(normalizedText: string, context: ParserContext): Parse
         suggestedFat,
         rawTranscript: normalizedText,
       },
-      spokenReply: `Say fat again for ${farmer.name}`,
+      spokenReply: formatSayFatAgain(farmer, context.language),
       screenHint: suggestedFat
         ? `Fat ${fat}% out of range (2.5–11.0). Did you mean ${suggestedFat}%?`
         : `Fat ${fat}% out of range (2.5–11.0). Say fat again for ${farmer.name}.`,
@@ -601,7 +682,7 @@ function evaluateNewEntry(normalizedText: string, context: ParserContext): Parse
     fat,
     ratePerLiter,
     payoutInr,
-    spokenReply: formatEntrySpeech(farmer.name, liters, payoutInr),
+    spokenReply: formatEntrySpeech(farmer, liters, payoutInr, context.language),
     normalizedText,
   };
 }
@@ -637,20 +718,37 @@ export function parseUtterance(rawText: string, context: ParserContext): ParseOu
     };
   }
 
+  const effectiveContext: ParserContext = {
+    ...context,
+    language: resolveReplyLanguage(trimmed, context.language),
+  };
+
   if (matchesAny(normalizedText, CLOSE_SHIFT_PATTERNS)) {
-    const totalLiters = Math.round(context.entries.reduce((sum, e) => sum + e.liters, 0) * 100) / 100;
-    const totalCash = Math.round(context.entries.reduce((sum, e) => sum + e.payoutInr, 0) * 100) / 100;
-    const totalBalance = Math.round(context.entries.reduce((sum, e) => sum + (e.balanceInr ?? 0), 0) * 100) / 100;
-    const balancePart = totalBalance > 0 ? `, balance notes ${formatInrForSpeech(totalBalance)}` : '';
+    const totalLiters = Math.round(effectiveContext.entries.reduce((sum, e) => sum + e.liters, 0) * 100) / 100;
+    const totalCash = Math.round(effectiveContext.entries.reduce((sum, e) => sum + e.payoutInr, 0) * 100) / 100;
+    const totalBalance = Math.round(effectiveContext.entries.reduce((sum, e) => sum + (e.balanceInr ?? 0), 0) * 100) / 100;
+    const inrCash = formatInrForSpeech(totalCash, effectiveContext.language);
+    const inrBal = formatInrForSpeech(totalBalance, effectiveContext.language);
+    let spokenReply: string;
+    if (effectiveContext.language === 'te-IN') {
+      const balPart = totalBalance > 0 ? `, బ్యాలెన్స్ ${inrBal}` : '';
+      spokenReply = `షిఫ్ట్ ముగిసింది. ${effectiveContext.entries.length} ఎంట్రీలు, ${totalLiters} లీటర్లు, మొత్తం ${inrCash}${balPart}`;
+    } else if (effectiveContext.language === 'hi-IN') {
+      const balPart = totalBalance > 0 ? `, बैलेंस ${inrBal}` : '';
+      spokenReply = `शिफ्ट बंद हुई। ${effectiveContext.entries.length} एंट्री, ${totalLiters} लीटर, कुल ${inrCash}${balPart}`;
+    } else {
+      const balPart = totalBalance > 0 ? `, balance notes ${inrBal}` : '';
+      spokenReply = `Shift closed. ${effectiveContext.entries.length} entries, ${totalLiters} liters, total payable ${inrCash}${balPart}`;
+    }
     return {
       kind: 'close_shift',
-      spokenReply: `Shift closed. ${context.entries.length} entries, ${totalLiters} liters, total payable ${formatInrForSpeech(totalCash)}${balancePart}`,
+      spokenReply,
       normalizedText,
     };
   }
 
   if (matchesAny(normalizedText, CANCEL_LAST_PATTERNS)) {
-    const lastEntry = context.entries[0];
+    const lastEntry = effectiveContext.entries[0];
     if (!lastEntry) {
       return {
         kind: 'ignored_noise',
@@ -658,28 +756,51 @@ export function parseUtterance(rawText: string, context: ParserContext): ParseOu
         normalizedText,
       };
     }
+    const farmer = effectiveContext.roster.find((f) => f.id === lastEntry.farmerId);
+    const lName = farmer ? localizedFarmerName(farmer, effectiveContext.language) : lastEntry.farmerName;
+    const cancelReply =
+      effectiveContext.language === 'te-IN'
+        ? `${lName} చివరి ఎంట్రీ రద్దు చేయబడింది`
+        : effectiveContext.language === 'hi-IN'
+          ? `${lName} की पिछली एंट्री रद्द की गई`
+          : `Cancelled last entry for ${lastEntry.farmerName}`;
     return {
       kind: 'cancelled',
       targetEntryId: lastEntry.id,
       farmerName: lastEntry.farmerName,
-      spokenReply: `Cancelled last entry for ${lastEntry.farmerName}`,
+      spokenReply: cancelReply,
       normalizedText,
     };
   }
 
   if (matchesAny(normalizedText, EDIT_LAST_PATTERNS)) {
-    return resolveEditLast(normalizedText, context);
+    return resolveEditLast(normalizedText, effectiveContext);
   }
 
   if (matchesAny(normalizedText, QUERY_SUMMARY_PATTERNS) && !/\b(?:liters|fat)\b/i.test(normalizedText)) {
-    const farmerMatch = matchFarmerFromRoster(normalizedText, context.roster);
+    const farmerMatch = matchFarmerFromRoster(normalizedText, effectiveContext.roster);
     if (farmerMatch.status === 'matched') {
       const f = farmerMatch.farmer;
-      const rows = context.entries.filter((e) => e.farmerId === f.id);
+      const lName = localizedFarmerName(f, effectiveContext.language);
+      const rows = effectiveContext.entries.filter((e) => e.farmerId === f.id);
       const totalLiters = Math.round(rows.reduce((s, e) => s + e.liters, 0) * 100) / 100;
       const totalPayoutInr = Math.round(rows.reduce((s, e) => s + e.payoutInr, 0) * 100) / 100;
       const totalBalanceInr = Math.round(rows.reduce((s, e) => s + (e.balanceInr ?? 0), 0) * 100) / 100;
-      const balPart = totalBalanceInr > 0 ? `, balance ${formatInrForSpeech(totalBalanceInr)}` : '';
+      const inrPay = formatInrForSpeech(totalPayoutInr, effectiveContext.language);
+      const inrBal = formatInrForSpeech(totalBalanceInr, effectiveContext.language);
+      let spokenReply: string;
+      if (effectiveContext.language === 'te-IN') {
+        const balPart = totalBalanceInr > 0 ? `, బ్యాలెన్స్ ${inrBal}` : '';
+        spokenReply =
+          rows.length === 0 ? `${lName} కు ఇంకా ఎంట్రీలు లేవు` : `${lName}: ${totalLiters} లీటర్లు, ${inrPay}${balPart}`;
+      } else if (effectiveContext.language === 'hi-IN') {
+        const balPart = totalBalanceInr > 0 ? `, बैलेंस ${inrBal}` : '';
+        spokenReply =
+          rows.length === 0 ? `${lName} के लिए अभी कोई एंट्री नहीं है` : `${lName}: ${totalLiters} लीटर, ${inrPay}${balPart}`;
+      } else {
+        const balPart = totalBalanceInr > 0 ? `, balance ${inrBal}` : '';
+        spokenReply = rows.length === 0 ? `No entries yet for ${f.name}` : `${f.name}: ${totalLiters} liters, ${inrPay}${balPart}`;
+      }
       return {
         kind: 'query_summary',
         farmer: f,
@@ -687,34 +808,43 @@ export function parseUtterance(rawText: string, context: ParserContext): ParseOu
         totalLiters,
         totalPayoutInr,
         totalBalanceInr,
-        spokenReply:
-          rows.length === 0
-            ? `No entries yet for ${f.name}`
-            : `${f.name}: ${totalLiters} liters, ${formatInrForSpeech(totalPayoutInr)}${balPart}`,
+        spokenReply,
         normalizedText,
       };
     }
 
-    const totalLiters = Math.round(context.entries.reduce((s, e) => s + e.liters, 0) * 100) / 100;
-    const totalPayoutInr = Math.round(context.entries.reduce((s, e) => s + e.payoutInr, 0) * 100) / 100;
-    const totalBalanceInr = Math.round(context.entries.reduce((s, e) => s + (e.balanceInr ?? 0), 0) * 100) / 100;
-    const balPart = totalBalanceInr > 0 ? `, balance ${formatInrForSpeech(totalBalanceInr)}` : '';
+    const totalLiters = Math.round(effectiveContext.entries.reduce((s, e) => s + e.liters, 0) * 100) / 100;
+    const totalPayoutInr = Math.round(effectiveContext.entries.reduce((s, e) => s + e.payoutInr, 0) * 100) / 100;
+    const totalBalanceInr = Math.round(effectiveContext.entries.reduce((s, e) => s + (e.balanceInr ?? 0), 0) * 100) / 100;
+    const inrPay = formatInrForSpeech(totalPayoutInr, effectiveContext.language);
+    const inrBal = formatInrForSpeech(totalBalanceInr, effectiveContext.language);
+    let spokenReply: string;
+    if (effectiveContext.language === 'te-IN') {
+      const balPart = totalBalanceInr > 0 ? `, బ్యాలెన్స్ ${inrBal}` : '';
+      spokenReply = `షిఫ్ట్ మొత్తం: ${effectiveContext.entries.length} ఎంట్రీలు, ${totalLiters} లీటర్లు, ${inrPay}${balPart}`;
+    } else if (effectiveContext.language === 'hi-IN') {
+      const balPart = totalBalanceInr > 0 ? `, बैलेंस ${inrBal}` : '';
+      spokenReply = `कुल शिफ्ट: ${effectiveContext.entries.length} एंट्री, ${totalLiters} लीटर, ${inrPay}${balPart}`;
+    } else {
+      const balPart = totalBalanceInr > 0 ? `, balance ${inrBal}` : '';
+      spokenReply = `Shift total: ${effectiveContext.entries.length} entries, ${totalLiters} liters, ${inrPay}${balPart}`;
+    }
     return {
       kind: 'query_summary',
-      entryCount: context.entries.length,
+      entryCount: effectiveContext.entries.length,
       totalLiters,
       totalPayoutInr,
       totalBalanceInr,
-      spokenReply: `Shift total: ${context.entries.length} entries, ${totalLiters} liters, ${formatInrForSpeech(totalPayoutInr)}${balPart}`,
+      spokenReply,
       normalizedText,
     };
   }
 
-  if (context.pendingEntry) {
-    return resolvePendingUtterance(normalizedText, context);
+  if (effectiveContext.pendingEntry) {
+    return resolvePendingUtterance(normalizedText, effectiveContext);
   }
 
-  return evaluateNewEntry(normalizedText, context);
+  return evaluateNewEntry(normalizedText, effectiveContext);
 }
 
 /**

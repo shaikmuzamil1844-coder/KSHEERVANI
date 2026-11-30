@@ -80,7 +80,15 @@ export function speakReply(
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = lang;
-    utterance.rate = 1.08;
+    const voices = window.speechSynthesis.getVoices();
+    const prefix = lang.split('-')[0].toLowerCase();
+    const matchedVoice =
+      voices.find((v) => v.lang.toLowerCase() === lang.toLowerCase()) ??
+      voices.find((v) => v.lang.toLowerCase().startsWith(prefix));
+    if (matchedVoice) {
+      utterance.voice = matchedVoice;
+    }
+    utterance.rate = 1.05;
     utterance.pitch = 1.0;
     let settled = false;
     const finish = () => {

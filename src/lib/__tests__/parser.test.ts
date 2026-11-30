@@ -79,6 +79,7 @@ describe('parseUtterance core voice flows', () => {
       expect(res.liters).toBe(14);
       expect(res.fat).toBe(6.2);
       expect(res.payoutInr).toBe(644);
+      expect(res.spokenReply).toBe('సుబ్బారావు, 14 లీటర్లు, 644 రూపాయలు');
     }
   });
 
@@ -93,6 +94,7 @@ describe('parseUtterance core voice flows', () => {
       expect(res.liters).toBe(10);
       expect(res.fat).toBe(6);
       expect(res.payoutInr).toBe(450);
+      expect(res.spokenReply).toBe('वेंकटेश, 10 लीटर, 450 रुपये');
     }
   });
 
