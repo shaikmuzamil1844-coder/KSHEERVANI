@@ -42,10 +42,10 @@ Switch Shift Recognition Language to `English India (en-IN)` and click `Start Sh
 ## What is implemented
 
 - Utterance parser (`src/lib/parser.ts`): splits multi-clause phrases (`and`, `మరియు`, `और`), extracts milk pours, pending-fat pours, balance/advance/paid notes, and farmer/shift total voice queries, handles edit/cancel/close commands, and ignores chatter lacking a farmer match or dairy/balance unit.
-- Live mic meter and farmer payout slip (`src/components/MicVisualizer.tsx`, `src/App.tsx`): shows real-time Web Audio microphone bars (`Quiet` / `Speaking` / `Loud Shed`) while listening and generates a copyable/WhatsApp-ready farmer receipt slip on voice query or row click.
+- Live mic meter, parse latency, and farmer payout slip (`src/components/MicVisualizer.tsx`, `src/App.tsx`): shows real-time Web Audio microphone bars (`Quiet` / `Speaking` / `Loud Shed`), per-utterance parse latency (`ms`) in ASR Probe, and a copyable/WhatsApp-ready farmer slip (with net `Milk Payout - Balance`) on voice query or row click.
 - Multilingual number normalizer (`src/lib/numberNormalizer.ts`): converts Telugu digits/number words, Devanagari digits/Hindi number words, English words, currency strings (`₹644`), and common ASR homophones (`lighters`, `fact`) into numbers and canonical units.
 - Fuzzy roster matcher (`src/lib/fuzzyMatch.ts`): Levenshtein matching across English, Telugu, and Hindi spellings in `src/lib/roster.ts`, prompting when two names score close (`Ramaiah` and `Rama Rao`) and auto-adding genuinely new spoken names during a shift.
-- Sample fat-only rate card and guard (`src/lib/rateCard.ts`): computes `15 + fat * 5` INR/L as a sample pricing card, rejects fat outside `2.5%` to `11.0%`, and suggests decimal fixes for integers like `62`.
+- Sample fat-only rate card, fat guard, and anomaly alert (`src/lib/rateCard.ts`): computes `15 + fat * 5` INR/L as a sample pricing card, rejects fat outside `2.5%` to `11.0%` with decimal suggestions (`62` -> `6.2`), and flags >=1.5% fat drops/spikes against a farmer's prior pours.
 - Voice feedback and echo guard (`src/lib/earcons.ts`, `src/App.tsx`): Web Audio tones, Web Speech API TTS under 3 seconds, and a speaking window guard so speaker output is not re-transcribed by the mic.
 - Ledger persistence and export (`src/lib/storage.ts`, `src/lib/csvExport.ts`): saves active shifts, closed shift history, and custom farmers in browser `localStorage`, with CSV and JSON backup downloads.
 - Server and optional cloud proxy (`server/index.mjs`): serves the built Vite app and exposes `/api/health` and `/api/asr/transcribe`.
@@ -71,7 +71,9 @@ npm test
 npm run build
 ```
 
-All 24 unit tests live in `src/lib/__tests__/parser.test.ts` and cover rate math, Telugu/Hindi/English normalization, fat-range reprompts, voice overwrites, multi-clause balance notes, voice summary queries, ambiguous names, noise filtering, close shift, and CSV escaping.
+`src/lib/__tests__/parser.test.ts` runs 24 unit tests covering rate math, Telugu/Hindi/English normalization, fat-range reprompts, anomaly alerts, voice overwrites, multi-clause balance notes, voice queries, noise filtering, close shift, and CSV escaping.
+
+`src/lib/__tests__/benchmark.test.ts` runs a 45-utterance code-mixed benchmark (`en-IN`, `te-IN`, `hi-IN`, commands, guards, noise/echo rejection). Measured results: `97.2%` farmer match (`35/36`, 1 auto-added Telugu name stays in Telugu script), `100%` slot extraction (`35/35`), `100%` outcome/payout accuracy (`45/45`), and `0.65 ms` average parse latency.
 
 ## Team
 

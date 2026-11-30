@@ -53,3 +53,30 @@ export const SAMPLE_RATE_TABLE = [
   fat,
   ratePerLiter: getRatePerLiter(fat),
 }));
+
+export interface FatAnomalyInfo {
+  baselineAvgFat: number;
+  delta: number;
+  direction: 'drop' | 'spike';
+}
+
+/**
+ * Compares a newly logged fat reading against the farmer's prior valid milk pours.
+ * Flags sudden shifts (>= 1.5% fat difference) so the collector can double-check before payout.
+ */
+export function detectFatAnomaly(
+  currentFat: number | null,
+  priorFats: number[],
+): FatAnomalyInfo | null {
+  if (currentFat === null || priorFats.length === 0) return null;
+  const valid = priorFats.filter((f) => Number.isFinite(f));
+  if (valid.length === 0) return null;
+  const avg = round2(valid.reduce((s, f) => s + f, 0) / valid.length);
+  const delta = round2(currentFat - avg);
+  if (Math.abs(delta) < 1.5) return null;
+  return {
+    baselineAvgFat: avg,
+    delta,
+    direction: delta < 0 ? 'drop' : 'spike',
+  };
+}

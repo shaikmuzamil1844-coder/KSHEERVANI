@@ -41,6 +41,12 @@ const STOP_WORDS = new Set([
   'how',
   'much',
   'today',
+  'టోటల్',
+  'మొత్తం',
+  'ఎంత',
+  'टोटल',
+  'कुल',
+  'कितना',
 ]);
 
 const NON_NAME_PLACEHOLDERS = new Set([

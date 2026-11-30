@@ -39,6 +39,7 @@ import { normalizeTranscript } from './lib/numberNormalizer';
 import { parseUtterance, parseUtterances } from './lib/parser';
 import {
   computePayout,
+  detectFatAnomaly,
   isFatInValidRange,
   MAX_VALID_LITERS,
   MIN_VALID_LITERS,
@@ -94,6 +95,7 @@ interface ProbeLog {
   normalized: string;
   farmerMatch: string;
   outcomeKind: string;
+  latencyMs: number;
 }
 
 interface HealthInfo {
@@ -299,13 +301,17 @@ export default function App() {
             : 'Unmatched';
 
       if (cur.activeTab === 'probe') {
+        const t0 = performance.now();
         const previewOutcome = parseUtterance(rawText, {
           shiftOpen: true,
           language: cur.language,
           roster: activeRoster,
           entries: cur.entries,
           pendingEntry: cur.pendingEntry,
+          allowVolumeOnly: true,
+          autoRegisterNames: true,
         });
+        const latencyMs = Math.round((performance.now() - t0) * 100) / 100;
         setProbeLogs((prev) => [
           {
             id: `P-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -316,6 +322,7 @@ export default function App() {
             normalized,
             farmerMatch: farmerMatchLabel,
             outcomeKind: previewOutcome.kind,
+            latencyMs,
           },
           ...prev.slice(0, 29),
         ]);
@@ -380,10 +387,20 @@ export default function App() {
               subtitle: `Say "${outcome.farmer.name} <fat> fat" later to compute payout • Spoken: "${outcome.spokenReply}"`,
             };
           } else {
+            const priorFats = [
+              ...cur.entries,
+              ...shiftHistory.flatMap((sh) => sh.entries),
+            ]
+              .filter((e) => e.farmerId === outcome.farmer.id && e.fat !== null)
+              .map((e) => e.fat as number);
+            const anomaly = detectFatAnomaly(outcome.fat, priorFats);
             latestCard = {
               tone: 'green',
               title: `${outcome.farmer.name} — ${outcome.liters} L @ ${outcome.fat}% fat`,
               subtitle: `Rate ${formatInr(outcome.ratePerLiter)}/L • Spoken: "${outcome.spokenReply}"`,
+              detail: anomaly
+                ? `Fat ${anomaly.direction} alert: ${outcome.farmer.name} averaged ${anomaly.baselineAvgFat}% fat previously (today ${outcome.fat}%).`
+                : undefined,
               payout: outcome.payoutInr,
             };
           }
@@ -1154,13 +1171,14 @@ export default function App() {
                     <th className="py-2 pr-3">Raw Transcript</th>
                     <th className="py-2 pr-3">Normalized</th>
                     <th className="py-2 pr-3">Roster Match</th>
-                    <th className="py-2">Outcome</th>
+                    <th className="py-2 pr-3">Outcome</th>
+                    <th className="py-2 text-right">Parse Latency</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-800/70">
                   {probeLogs.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-6 text-center text-stone-500">
+                      <td colSpan={7} className="py-6 text-center text-stone-500">
                         Speak in {language} after tapping "Start Probe Mic" to capture raw transcripts.
                       </td>
                     </tr>
@@ -1172,7 +1190,8 @@ export default function App() {
                         <td className="py-2 pr-3 font-medium text-white">{log.raw}</td>
                         <td className="py-2 pr-3 font-mono text-emerald-300">{log.normalized}</td>
                         <td className="py-2 pr-3 text-stone-300">{log.farmerMatch}</td>
-                        <td className="py-2 font-semibold text-amber-300">{log.outcomeKind}</td>
+                        <td className="py-2 pr-3 font-semibold text-amber-300">{log.outcomeKind}</td>
+                        <td className="py-2 text-right font-mono text-stone-400">{log.latencyMs.toFixed(2)} ms</td>
                       </tr>
                     ))
                   )}
@@ -1565,9 +1584,16 @@ export default function App() {
                         </td>
                       </tr>
                     ) : (
-                      entries.map((entry) => {
+                      entries.map((entry, idx) => {
                         const isBalance = entry.entryKind === 'balance';
                         const isPendingFat = entry.entryKind === 'milk_pending_fat' || entry.fat === null;
+                        const priorFats = [
+                          ...entries.slice(idx + 1),
+                          ...shiftHistory.flatMap((sh) => sh.entries),
+                        ]
+                          .filter((e) => e.farmerId === entry.farmerId && e.fat !== null)
+                          .map((e) => e.fat as number);
+                        const fatAnomaly = isBalance ? null : detectFatAnomaly(entry.fat, priorFats);
                         return (
                           <tr key={entry.id} className="hover:bg-stone-800/30">
                             <td className="px-4 py-3 font-mono text-xs text-stone-400">{entry.timestamp}</td>
@@ -1592,6 +1618,14 @@ export default function App() {
                                 {!isBalance && isPendingFat && (
                                   <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
                                     Fat Pending
+                                  </span>
+                                )}
+                                {fatAnomaly && (
+                                  <span
+                                    title={`Avg ${fatAnomaly.baselineAvgFat}% vs ${entry.fat}%`}
+                                    className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-medium text-rose-300"
+                                  >
+                                    Fat {fatAnomaly.direction === 'drop' ? 'Drop' : 'Spike'} (avg {fatAnomaly.baselineAvgFat}%)
                                   </span>
                                 )}
                                 {entry.edited && (
@@ -1658,11 +1692,12 @@ export default function App() {
                 const fLiters = Math.round(fEntries.reduce((s, e) => s + e.liters, 0) * 100) / 100;
                 const fMilkCash = Math.round(fEntries.reduce((s, e) => s + e.payoutInr, 0) * 100) / 100;
                 const fBalance = Math.round(fEntries.reduce((s, e) => s + (e.balanceInr ?? 0), 0) * 100) / 100;
+                const fNetPayable = Math.round((fMilkCash - fBalance) * 100) / 100;
                 const slipText = [
                   `KsheerVani Milk Slip — ${fName}`,
                   `Shift: ${shiftStartedAt || 'Today'} (${language})`,
                   `Milk: ${fLiters} L | Milk Payout: ₹${fMilkCash}`,
-                  fBalance > 0 ? `Balance/Advance Note: ₹${fBalance}` : null,
+                  fBalance > 0 ? `Balance/Advance Note: ₹${fBalance} | Net Payable: ₹${fNetPayable}` : null,
                   `Entries: ${fEntries.length}`,
                 ]
                   .filter(Boolean)
@@ -1683,7 +1718,8 @@ export default function App() {
                             {fBalance > 0 && (
                               <>
                                 {' '}
-                                • Balance Note <strong className="text-sky-300">{formatInr(fBalance)}</strong>
+                                • Balance <strong className="text-sky-300">{formatInr(fBalance)}</strong> • Net{' '}
+                                <strong className="text-white">{formatInr(fNetPayable)}</strong>
                               </>
                             )}
                           </p>

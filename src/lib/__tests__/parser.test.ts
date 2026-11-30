@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildShiftCsv, csvEscape } from '../csvExport';
 import { normalizeTranscript } from '../numberNormalizer';
 import { parseUtterance, parseUtterances } from '../parser';
-import { computePayout, getRatePerLiter } from '../rateCard';
+import { computePayout, detectFatAnomaly, getRatePerLiter } from '../rateCard';
 import { SAMPLE_ROSTER } from '../roster';
 import type { LedgerEntry, ParserContext } from '../types';
 
@@ -23,6 +23,8 @@ describe('rateCard math consistency', () => {
     expect(computePayout(14, 6.2)).toEqual({ ratePerLiter: 46, payoutInr: 644 });
     expect(computePayout(12, 6.2)).toEqual({ ratePerLiter: 46, payoutInr: 552 });
     expect(computePayout(8.5, 5.4)).toEqual({ ratePerLiter: 42, payoutInr: 357 });
+    expect(detectFatAnomaly(3.4, [6.2, 6.0])).toEqual({ baselineAvgFat: 6.1, delta: -2.7, direction: 'drop' });
+    expect(detectFatAnomaly(6.0, [6.2, 6.0])).toBeNull();
   });
 });
 
